@@ -1,28 +1,24 @@
 import { useState, useEffect } from 'react';
-import { Form, Input, Button, Card, Typography, message, Result } from 'antd';
+import { Form, Input, Button, Card, Typography, App, Result } from 'antd';
 import { LockOutlined } from '@ant-design/icons';
 import { supabase } from '../supabaseClient';
+import { errorText } from '../api';
 
 const { Title, Text } = Typography;
 
 function ResetPassword() {
+  const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [linkExpired, setLinkExpired] = useState(false);
   const [form] = Form.useForm();
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, _session) => {
-      if (event === "SIGNED_IN") {
-        console.log("Recovery session established");
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
+    // getSession() waits until the token in the email link has been processed
+    supabase.auth.getSession().then(({ data }) => setLinkExpired(!data.session));
   }, []);
 
-  const onFinish = async (values: any) => {
+  const onFinish = async (values: { password: string }) => {
     setLoading(true);
     try {
       const { error } = await supabase.auth.updateUser({
@@ -33,12 +29,26 @@ function ResetPassword() {
 
       setIsSuccess(true);
       message.success("Password updated successfully!");
-    } catch (error: any) {
-      message.error(error.message || "Failed to update password");
+    } catch (error) {
+      message.error(errorText(error, "Failed to update password"));
     } finally {
       setLoading(false);
     }
   };
+
+  if (linkExpired) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F7FB] p-4">
+        <Card className="w-full max-w-md shadow-lg rounded-[2rem]">
+          <Result
+            status="warning"
+            title="This link has expired"
+            subTitle="Password links work once and for a limited time. Ask the IT Cell for a new one."
+          />
+        </Card>
+      </div>
+    );
+  }
 
   if (isSuccess) {
     return (

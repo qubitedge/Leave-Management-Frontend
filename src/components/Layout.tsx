@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Layout, Menu, Button, Avatar, Typography, Drawer, App } from 'antd';
+import { Layout, Menu, Button, Avatar, Typography, Drawer, App, Spin, Result } from 'antd';
 import {
   DashboardOutlined,
   TeamOutlined,
@@ -8,10 +8,13 @@ import {
   MenuUnfoldOutlined,
   MenuFoldOutlined,
   AudioOutlined,
+  CheckSquareOutlined,
+  MenuOutlined,
   UserOutlined
 } from '@ant-design/icons';
-import { useNavigate, useLocation, Outlet } from 'react-router-dom';
+import { useNavigate, useLocation, Outlet, Navigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
+import { isAdmin as hasAdminRole } from '../types';
 import type { Profile } from '../types';
 
 const { Header, Sider, Content } = Layout;
@@ -22,7 +25,7 @@ const MainLayout: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileVisible, setMobileVisible] = useState(false);
   const [user, setUser] = useState<Profile | null>(null);
-  const [isFaculty, setIsFaculty] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -40,14 +43,10 @@ const MainLayout: React.FC = () => {
         .from('users')
         .select('*')
         .eq('uid', authUser.id)
-        .single();
+        .maybeSingle();
 
-      if (profile) {
-        setUser(profile);
-        if (['Faculty', 'HOD', 'Principal'].includes(profile.title)) {
-          setIsFaculty(true);
-        }
-      }
+      setUser(profile);
+      setLoading(false);
     };
 
     getUser();
@@ -59,16 +58,46 @@ const MainLayout: React.FC = () => {
     navigate('/login');
   };
 
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center"><Spin size="large" /></div>;
+  }
+
+  // No profile means we don't know what this person may see, so show nothing.
+  if (!user) {
+    return (
+      <Result
+        status="warning"
+        title="We couldn't load your profile"
+        subTitle="Check your connection and try again. If this keeps happening, ask the IT Cell to check your account."
+        extra={[
+          <Button key="retry" type="primary" onClick={() => window.location.reload()}>Try again</Button>,
+          <Button key="logout" onClick={handleLogout}>Sign out</Button>,
+        ]}
+      />
+    );
+  }
+
+  const isAdmin = hasAdminRole(user);
+  const hasSidebar = isAdmin || user.title === 'Registrar';
+
+  // The menu doubles as the list of pages this person may open.
   const menuItems = [
     { key: '/', icon: <DashboardOutlined />, label: 'Dashboard' },
-    { key: '/users', icon: <TeamOutlined />, label: 'Staff Management' },
-    { key: '/add-user', icon: <UserAddOutlined />, label: 'Register Staff' }
+    ...(hasSidebar ? [{ key: '/requests', icon: <CheckSquareOutlined />, label: 'Leave Requests' }] : []),
+    ...(isAdmin ? [
+      { key: '/users', icon: <TeamOutlined />, label: 'Staff Management' },
+      { key: '/add-user', icon: <UserAddOutlined />, label: 'Register Staff' },
+    ] : []),
   ];
 
-  if (isFaculty) {
+  if (!menuItems.some(item => item.key === location.pathname)) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (!hasSidebar) {
     return (
       <Layout className="min-h-screen bg-gradient-to-br from-[#f7faff] to-[#eef4ff]">
-        <Content><Outlet /></Content>
+        <Content><Outlet context={user} /></Content>
       </Layout>
     );
   }
@@ -128,17 +157,17 @@ const MainLayout: React.FC = () => {
                   <Avatar
                     size={48}
                     icon={<UserOutlined />}
-                    src={user?.avatar_url}
+                    src={user.avatar_url}
                     className="bg-white text-blue-500 border-2 border-white shadow-sm transition-transform duration-500 group-hover:scale-105"
                   />
                   <div className="absolute bottom-0.5 right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white shadow-sm"></div>
                 </div>
                 <div className="overflow-hidden">
                   <Text className="font-bold text-slate-900 text-sm block tracking-tight leading-none mb-1 truncate">
-                    {user?.name || 'Admin'}
+                    {user.name || 'Admin'}
                   </Text>
                   <span className="text-[8px] bg-blue-500/10 text-blue-600 font-bold uppercase tracking-[0.1em] px-2 py-0.5 rounded-md leading-none inline-block">
-                    {user?.title || 'REGISTRAR'}
+                    {user.title}
                   </span>
                 </div>
               </div>
@@ -168,9 +197,17 @@ const MainLayout: React.FC = () => {
           <div className="flex items-center gap-6">
             <Button
               type="text"
+              aria-label="Open menu"
+              icon={<MenuOutlined />}
+              onClick={() => setMobileVisible(true)}
+              className="lg:!hidden !w-12 !h-12 bg-white/40 border border-white/60 rounded-2xl shadow-sm text-slate-400"
+            />
+            <Button
+              type="text"
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               onClick={() => setCollapsed(!collapsed)}
-              className="!w-12 !h-12 flex items-center justify-center bg-white/40 border border-white/60 rounded-2xl shadow-sm hover:scale-110 transition-all text-slate-400"
+              className="!hidden lg:!flex !w-12 !h-12 items-center justify-center bg-white/40 border border-white/60 rounded-2xl shadow-sm hover:scale-110 transition-all text-slate-400"
             />
             <Title level={4} className="!m-0 !text-slate-900 !font-bold !tracking-tight">
               {menuItems.find(item => item.key === location.pathname)?.label || 'Overview'}
@@ -183,9 +220,9 @@ const MainLayout: React.FC = () => {
         </Header>
 
         {/* 🔵 CONTENT */}
-        <Content className="p-6">
-          <div className="max-w-7xl mx-auto bg-white/60 backdrop-blur-xl rounded-2xl p-6 shadow-lg border border-white/40 overflow-visible">
-            <Outlet />
+        <Content className="p-3 sm:p-6">
+          <div className="max-w-7xl mx-auto bg-white/60 backdrop-blur-xl rounded-2xl p-4 sm:p-6 shadow-lg border border-white/40 overflow-visible">
+            <Outlet context={user} />
           </div>
         </Content>
 

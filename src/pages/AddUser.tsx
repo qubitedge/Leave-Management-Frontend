@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, Typography, message, Radio } from 'antd';
+import { Form, Input, Button, Typography, App, Radio } from 'antd';
 import { UserOutlined, MailOutlined, LockOutlined, PhoneOutlined, UserAddOutlined } from '@ant-design/icons';
-import { supabase } from '../supabaseClient';
+import { api, errorText } from '../api';
 
 const { Title, Text } = Typography;
 
 const AddUser: React.FC = () => {
+    const { message } = App.useApp();
     const [loading, setLoading] = useState(false);
     const [form] = Form.useForm();
     const containerRef = React.useRef<HTMLDivElement>(null);
@@ -13,55 +14,19 @@ const AddUser: React.FC = () => {
     const departments = ['CSE', 'ECE', 'IT', 'MECH', 'CIVIL', 'EEE', 'Administration'];
     const titles = ['Faculty', 'HOD', 'Principal', 'Registrar', 'Admin'];
 
-    const onFinish = async (values: any) => {
+    const onFinish = async (values: { name: string; email: string; password: string; phone: string; dept: string; title: string }) => {
         setLoading(true);
         try {
-            // 1. Sign up the user in Supabase Auth
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: values.email,
-                password: values.password,
-                options: {
-                    data: {
-                        name: values.name,
-                        phone: values.phone,
-                        dept: values.dept,
-                        title: values.title,
-                    }
-                }
-            });
-
-            if (authError) throw authError;
-            if (!authData.user) throw new Error('Failed to create user');
-
-            // Map title to numeric role for the database
-            const roleMap: { [key: string]: number } = {
-                'Faculty': 1,
-                'HOD': 2,
-                'Principal': 3,
-                'Registrar': 4,
-                'Admin': 5
-            };
-
-            // 2. Explicitly insert into the 'users' table (profiles)
-            const { error: profileError } = await supabase
-                .from('users')
-                .insert({
-                    uid: authData.user.id,
-                    name: values.name,
-                    email: values.email,
-                    phone: values.phone,
-                    dept: values.dept,
-                    title: values.title,
-                    role: roleMap[values.title] || 1 // Set numeric role
-                });
-
-            if (profileError) throw profileError;
+            // Must go through the server: supabase.auth.signUp() here would sign the
+            // admin out and into the new account, without a phone number to log in with.
+            const { dept, ...rest } = values;
+            await api('/admin/create-user', 'POST', { ...rest, department: dept });
 
             message.success('Staff account created successfully!');
             form.resetFields();
-        } catch (error: any) {
+        } catch (error) {
             console.error('Registration error:', error);
-            message.error(error.message || 'Failed to create account');
+            message.error(errorText(error, 'Failed to create account'));
         } finally {
             setLoading(false);
         }
@@ -163,7 +128,7 @@ const AddUser: React.FC = () => {
                                             <Radio.Button 
                                                 key={d} 
                                                 value={d}
-                                                className="!h-12 !rounded-xl !border-slate-100 !bg-slate-50/50 hover:!bg-white hover:!border-blue-500 !flex !items-center !justify-center !font-medium !text-slate-600 transition-all active:scale-[0.98] before:!hidden"
+                                                className="!h-12 !rounded-xl !font-medium active:scale-[0.98] before:!hidden"
                                             >
                                                 {d}
                                             </Radio.Button>
@@ -184,7 +149,7 @@ const AddUser: React.FC = () => {
                                             <Radio.Button 
                                                 key={t} 
                                                 value={t}
-                                                className="!h-12 !rounded-xl !border-slate-100 !bg-slate-50/50 hover:!bg-white hover:!border-blue-500 !flex !items-center !justify-center !font-medium !text-slate-600 transition-all active:scale-[0.98] before:!hidden"
+                                                className="!h-12 !rounded-xl !font-medium active:scale-[0.98] before:!hidden"
                                             >
                                                 {t}
                                             </Radio.Button>

@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Table, Button, Typography, Avatar, Modal, Form, Input, Select, message } from 'antd';
+import { Table, Button, Typography, Avatar, Modal, Form, Input, Select, App } from 'antd';
 import { EditOutlined, DeleteOutlined, SearchOutlined } from '@ant-design/icons';
-import { supabase } from '../supabaseClient';
+import { api, errorText } from '../api';
+import type { Profile } from '../types';
 
 const { Title, Text } = Typography;
 
 const Users: React.FC = () => {
-    const [users, setUsers] = useState<any[]>([]);
+    const { message, modal } = App.useApp();
+    const [users, setUsers] = useState<Profile[]>([]);
     const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
     const [editModalVisible, setEditModalVisible] = useState(false);
-    const [selectedUser, setSelectedUser] = useState<any>(null);
+    const [selectedUser, setSelectedUser] = useState<Profile | null>(null);
     const [form] = Form.useForm();
     const [searchText, setSearchText] = useState('');
     const [pageSize, setPageSize] = useState(10);
@@ -19,15 +22,16 @@ const Users: React.FC = () => {
 
     useEffect(() => {
         fetchUsers();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const fetchUsers = async () => {
         setLoading(true);
         try {
-            const { data } = await supabase.from('users').select('*');
-            setUsers(data || []);
+            setUsers(await api<Profile[]>('/admin/users'));
         } catch (error) {
             console.error('Error fetching users:', error);
+            message.error(errorText(error, 'Failed to load staff'));
         } finally {
             setLoading(false);
         }
@@ -38,8 +42,8 @@ const Users: React.FC = () => {
         (user.email?.toLowerCase() || '').includes(searchText.toLowerCase())
     );
 
-    const handleDelete = async (user: any) => {
-        Modal.confirm({
+    const handleDelete = (user: Profile) => {
+        modal.confirm({
             title: 'Delete User',
             content: `Are you sure you want to delete ${user.name}? This action is permanent.`,
             okText: 'Delete',
@@ -47,18 +51,17 @@ const Users: React.FC = () => {
             className: 'rounded-3xl',
             onOk: async () => {
                 try {
-                    const { error } = await supabase.from('users').delete().eq('uid', user.uid);
-                    if (error) throw error;
+                    await api(`/admin/users/${user.uid}`, 'DELETE');
                     message.success('User deleted successfully');
                     fetchUsers();
-                } catch (error: any) {
-                    message.error(error.message || 'Failed to delete user');
+                } catch (error) {
+                    message.error(errorText(error, 'Failed to delete user'));
                 }
             }
         });
     };
 
-    const handleEdit = (user: any) => {
+    const handleEdit = (user: Profile) => {
         setSelectedUser(user);
         form.setFieldsValue({
             name: user.name,
@@ -69,20 +72,18 @@ const Users: React.FC = () => {
         setEditModalVisible(true);
     };
 
-    const handleUpdate = async (values: any) => {
+    const handleUpdate = async (values: Pick<Profile, 'name' | 'phone' | 'dept' | 'title'>) => {
+        if (!selectedUser) return;
+        setSaving(true);
         try {
-            const { error } = await supabase
-                .from('users')
-                .update(values)
-                .eq('uid', selectedUser.uid);
-            
-            if (error) throw error;
-            
+            await api(`/admin/users/${selectedUser.uid}`, 'PUT', values);
             message.success('User updated successfully');
             setEditModalVisible(false);
             fetchUsers();
-        } catch (error: any) {
-            message.error(error.message || 'Failed to update user');
+        } catch (error) {
+            message.error(errorText(error, 'Failed to update user'));
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -90,13 +91,13 @@ const Users: React.FC = () => {
         {
             title: 'STAFF MEMBER',
             key: 'user',
-            render: (user: any) => (
+            render: (user: Profile) => (
                 <div className="flex items-center space-x-4 py-1">
                     <Avatar 
                         size={44} 
                         className="bg-slate-50 !text-slate-400 font-bold border border-slate-100 shadow-sm transition-transform duration-300 group-hover:scale-110"
                     >
-                        {user.name[0]}
+                        {(user.name || '?')[0]}
                     </Avatar>
                     <div className="flex flex-col">
                         <Text className="font-bold text-slate-800 text-[14px] tracking-tight leading-tight group-hover:text-brand transition-colors">
@@ -138,17 +139,19 @@ const Users: React.FC = () => {
         {
             title: 'ACTIONS',
             key: 'actions',
-            render: (user: any) => (
-                <div className="flex items-center space-x-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+            render: (user: Profile) => (
+                <div className="flex items-center space-x-2">
                     <Button 
                         type="text" 
                         icon={<EditOutlined className="text-slate-400" />} 
+                        aria-label={`Edit ${user.name}`}
                         onClick={() => handleEdit(user)}
                         className="hover:!bg-slate-100 hover:!text-brand !rounded-xl transition-all duration-300 flex items-center justify-center h-9 w-9"
                     />
                     <Button 
                         type="text" 
                         icon={<DeleteOutlined className="text-slate-400" />} 
+                        aria-label={`Delete ${user.name}`}
                         onClick={() => handleDelete(user)}
                         className="hover:!bg-rose-50 hover:!text-rose-500 !rounded-xl transition-all duration-300 flex items-center justify-center h-9 w-9"
                     />
@@ -201,6 +204,7 @@ const Users: React.FC = () => {
                     }}
                     rowClassName="group cursor-pointer hover:bg-slate-50/50 transition-all duration-300"
                     className="staff-table"
+                    scroll={{ x: 'max-content' }}
                 />
             </div>
 
@@ -268,6 +272,7 @@ const Users: React.FC = () => {
                         <Button 
                             type="primary" 
                             htmlType="submit" 
+                            loading={saving}
                             block 
                             className="!h-14 !bg-brand hover:!bg-brand/90 !rounded-2xl font-bold text-sm uppercase tracking-widest shadow-xl shadow-brand/20 transition-all active:scale-[0.98] border-none"
                         >

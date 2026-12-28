@@ -3,8 +3,8 @@ if (typeof window !== 'undefined' && window.matchMedia) {
   window.matchMedia = (query: string): MediaQueryList => {
     const mql = _orig(query);
     if (!mql.addListener) {
-      mql.addListener = (cb: any) => mql.addEventListener('change', cb);
-      mql.removeListener = (cb: any) => mql.removeEventListener('change', cb);
+      mql.addListener = (cb) => cb && mql.addEventListener('change', cb);
+      mql.removeListener = (cb) => cb && mql.removeEventListener('change', cb);
     }
     return mql;
   };

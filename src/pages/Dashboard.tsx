@@ -1,64 +1,52 @@
 import React, { useState, useEffect } from 'react';
-import { Typography, Avatar, Spin, Button } from 'antd';
+import { Typography, Avatar, Spin, Button, App } from 'antd';
 import { 
     TeamOutlined, 
-    FileTextOutlined, 
-    ArrowRightOutlined
+    FileTextOutlined
 } from '@ant-design/icons';
+import { useOutletContext } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import AuthorityDashboard from './AuthorityDashboard';
-import type { LeaveApplication } from '../types';
+import { isAdmin, leaveDates } from '../types';
+import type { LeaveApplication, Profile } from '../types';
 
 const { Title, Text } = Typography;
 
 const Dashboard: React.FC = () => {
+    const user = useOutletContext<Profile>();
+    return isAdmin(user) || user.title === 'Registrar' ? <Overview /> : <AuthorityDashboard />;
+};
+
+const Overview: React.FC = () => {
+    const { message } = App.useApp();
     const [loading, setLoading] = useState(true);
     const [stats, setStats] = useState({ users: 0, applications: 0 });
     const [recentApps, setRecentApps] = useState<LeaveApplication[]>([]);
-    const [isFaculty, setIsFaculty] = useState(false);
+    const [showAll, setShowAll] = useState(false);
 
     useEffect(() => {
-        fetchData();
-    }, []);
+        const fetchData = async () => {
+            const [users, applications, recent] = await Promise.all([
+                supabase.from('users').select('*', { count: 'exact', head: true }),
+                supabase.from('leave_applications').select('*', { count: 'exact', head: true }),
+                supabase
+                    .from('leave_applications')
+                    .select('*, faculty:users!faculty_id(*)')
+                    .order('created_at', { ascending: false })
+                    .limit(50),
+            ]);
 
-    const fetchData = async () => {
-        setLoading(true);
-        try {
-            // Fetch Stats
-            const { count: userCount } = await supabase.from('users').select('*', { count: 'exact', head: true });
-            const { count: appCount } = await supabase.from('leave_applications').select('*', { count: 'exact', head: true });
-            
-            setStats({ users: userCount || 0, applications: appCount || 0 });
-
-            // Check Role
-            const { data: { user: authUser } } = await supabase.auth.getUser();
-            if (authUser) {
-                const { data: profile } = await supabase
-                    .from('users')
-                    .select('title')
-                    .eq('uid', authUser.id)
-                    .single();
-                
-                if (profile?.title === 'Faculty' || profile?.title === 'HOD' || profile?.title === 'Principal') {
-                    setIsFaculty(true);
-                    return; // Don't fetch admin stats if faculty/authority
-                }
+            if (users.error || applications.error || recent.error) {
+                console.error('Error fetching dashboard data:', users.error, applications.error, recent.error);
+                message.error('Some dashboard data could not be loaded');
             }
-
-            // Fetch Recent Activity
-            const { data: apps } = await supabase
-                .from('leave_applications')
-                .select('*, faculty:users!faculty_id(*)')
-                .order('created_at', { ascending: false })
-                .limit(5);
-            
-            setRecentApps(apps || []);
-        } catch (error) {
-            console.error('Error fetching dashboard data:', error);
-        } finally {
+            setStats({ users: users.count || 0, applications: applications.count || 0 });
+            setRecentApps(recent.data || []);
             setLoading(false);
-        }
-    };
+        };
+
+        fetchData();
+    }, [message]);
 
     const getStatusTag = (status: string) => {
         const s = status.toLowerCase();
@@ -83,9 +71,6 @@ const Dashboard: React.FC = () => {
     };
 
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-bg"><Spin size="large" /></div>;
-
-    if (isFaculty) return <AuthorityDashboard />;
-
     return (
         <div className="max-w-6xl mx-auto px-6 py-10 space-y-10 animate-in slide-up duration-700">
             <header className="flex flex-col space-y-2">
@@ -131,12 +116,17 @@ const Dashboard: React.FC = () => {
                         <Title level={4} className="!m-0 !text-slate-900 !font-bold !tracking-tight">Recent Activity</Title>
                         <Text className="text-slate-400 text-xs font-medium tracking-tight">Latest leave requests from across the university</Text>
                     </div>
-                    <Button type="text" className="text-blue-600 font-bold flex items-center hover:bg-blue-50 rounded-xl h-12 px-6 transition-all active:scale-[0.98]">
-                        View All <ArrowRightOutlined className="ml-2 text-xs" />
-                    </Button>
+                    {recentApps.length > 5 && (
+                        <Button type="text" onClick={() => setShowAll(!showAll)} className="text-blue-600 font-bold flex items-center hover:bg-blue-50 rounded-xl h-12 px-6 transition-all active:scale-[0.98]">
+                            {showAll ? 'Show less' : 'Show more'}
+                        </Button>
+                    )}
                 </div>
                 <div className="p-6 space-y-4">
-                    {recentApps.map((app) => (
+                    {recentApps.length === 0 && (
+                        <Text className="block py-10 text-center text-slate-400">No leave requests yet.</Text>
+                    )}
+                    {recentApps.slice(0, showAll ? undefined : 5).map((app) => (
                         <div 
                             key={app.id} 
                             className="p-6 rounded-[2rem] hover:bg-slate-50/50 transition-all duration-300 cursor-pointer group border border-transparent hover:border-slate-100"
@@ -158,7 +148,7 @@ const Dashboard: React.FC = () => {
                                             <span className="text-[9px] text-slate-300 font-bold uppercase tracking-widest bg-slate-50 px-2 py-0.5 rounded">#{app.id}</span>
                                         </div>
                                         <Text className="text-slate-400 font-medium text-xs block tracking-tight mt-0.5">
-                                            {app.leave_type} Leave • {app.is_half_day ? 'Half Day' : 'Full Day'}
+                                            {[`${app.leave_type} Leave`, leaveDates(app)].filter(Boolean).join(' • ')}
                                         </Text>
                                     </div>
                                 </div>

@@ -1,31 +1,37 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, Typography, message } from 'antd';
+import { Form, Input, Button, Typography, App } from 'antd';
 import { PhoneOutlined, LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
+import { errorText } from '../api';
 import logo from '../assets/Logo_JNTU.png';
 
 const { Title, Text } = Typography;
 
 const Login: React.FC = () => {
+    const { message } = App.useApp();
     const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
 
-    const onFinish = async (values: any) => {
+    const onFinish = async (values: { phone: string; password: string }) => {
         setLoading(true);
         try {
-            const phone = values.phone.startsWith('+') ? values.phone : `+${values.phone}`;
-            const { error } = await supabase.auth.signInWithPassword({
-                phone: phone,
-                password: values.password,
-            });
+            // A bare 10-digit number is Indian. Some accounts were saved without +91, so try that too.
+            const digits = values.phone.replace(/\D/g, '');
+            const phones = digits.length === 10 ? [`+91${digits}`, `+${digits}`] : [`+${digits}`];
+
+            let error = null;
+            for (const phone of phones) {
+                ({ error } = await supabase.auth.signInWithPassword({ phone, password: values.password }));
+                if (error?.code !== 'invalid_credentials') break;
+            }
 
             if (error) throw error;
 
             message.success('Login successful!');
             navigate('/');
-        } catch (error: any) {
-            message.error(error.message || 'Login failed');
+        } catch (error) {
+            message.error(errorText(error, 'Login failed'));
         } finally {
             setLoading(false);
         }

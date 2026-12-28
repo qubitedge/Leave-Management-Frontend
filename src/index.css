@@ -1,3 +1,4 @@
+@layer theme, base, antd, components, utilities;
 @import "tailwindcss";
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
@@ -87,8 +88,11 @@
 
 /* Ant Design Modernization */
 .ant-btn {
-  border-radius: var(--radius-button) !important;
   font-weight: 600 !important;
+}
+
+.ant-btn:not(.ant-btn-circle) {
+  border-radius: var(--radius-button) !important;
 }
 
 .ant-card, .card {

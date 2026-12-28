@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Typography, Avatar, Spin, Button, message, Tabs, Badge } from 'antd';
+import React, { useState, useEffect, useRef } from 'react';
+import { Typography, Avatar, Spin, Button, App, Tabs, Badge, Input, Modal } from 'antd';
 import { 
     AudioOutlined, 
     LogoutOutlined,
     PlayCircleFilled,
+    PauseCircleFilled,
     CheckCircleFilled,
     CloseCircleFilled,
     HistoryOutlined,
@@ -12,82 +13,120 @@ import {
 } from '@ant-design/icons';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabaseClient';
-import { useNavigate } from 'react-router-dom';
+import { api, errorText } from '../api';
+import { useNavigate, useOutletContext } from 'react-router-dom';
+import { leaveDates, reviewLevelOf } from '../types';
 import type { Profile, LeaveApplication, LeaveApproval } from '../types';
 
 const { Title, Text } = Typography;
 
-const AuthorityDashboard: React.FC = () => {
+const PREVIEW = 'preview';
+
+/** `embedded` hides the page header when the admin layout already provides one. */
+const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
+    const { message } = App.useApp();
+    const user = useOutletContext<Profile>();
+    const reviewLevel = reviewLevelOf(user);
+
     const [loading, setLoading] = useState(true);
-    const [user, setUser] = useState<Profile | null>(null);
     const [myApps, setMyApps] = useState<LeaveApplication[]>([]);
     const [pendingReviews, setPendingReviews] = useState<LeaveApplication[]>([]);
     const [decisionHistory, setDecisionHistory] = useState<LeaveApproval[]>([]);
+    const [decidingId, setDecidingId] = useState<number | null>(null);
     const [isRecording, setIsRecording] = useState(false);
-    const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
-    const [currentlyPlaying, setCurrentlyPlaying] = useState<string | null>(null);
     const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
+    const [recordedSeconds, setRecordedSeconds] = useState(0);
+    const [submitting, setSubmitting] = useState(false);
+    const [fromDate, setFromDate] = useState('');
+    const [toDate, setToDate] = useState('');
+    const [rejecting, setRejecting] = useState<LeaveApplication | null>(null);
+    const [reason, setReason] = useState('');
     const [leaveType, setLeaveType] = useState('Casual');
-    const [isPlayingPreview, setIsPlayingPreview] = useState(false);
-    const [previewAudio, setPreviewAudio] = useState<HTMLAudioElement | null>(null);
+    const [currentlyPlaying, setCurrentlyPlaying] = useState<string | null>(null);
+    const recorderRef = useRef<MediaRecorder | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const seenRef = useRef<Map<string, string> | null>(null);
     const navigate = useNavigate();
+
+    const isPlayingPreview = currentlyPlaying === PREVIEW;
 
     useEffect(() => {
         fetchData();
+        // Someone applied or decided: reload, and announceChanges() says what is new
+        const channel = supabase
+            .channel('leave_applications_web')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'leave_applications' }, fetchData)
+            .subscribe();
+        return () => {
+            supabase.removeChannel(channel);
+            audioRef.current?.pause();
+            if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+            message.destroy('recording');
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const fetchData = async () => {
-        setLoading(true);
-        try {
-            const { data: { user: authUser } } = await supabase.auth.getUser();
-            if (!authUser) {
-                navigate('/login');
-                return;
-            }
+    const announceChanges = (mine: LeaveApplication[], toReview: LeaveApplication[]) => {
+        const before = seenRef.current;
+        seenRef.current = new Map([
+            ...mine.map(app => [`mine-${app.id}`, app.status] as const),
+            ...toReview.map(app => [`review-${app.id}`, app.status] as const),
+        ]);
+        if (!before) return; // first load, nothing is news
 
-            const { data: profile } = await supabase
-                .from('users')
-                .select('*')
-                .eq('uid', authUser.id)
-                .single();
-            
-            setUser(profile);
+        for (const app of toReview) {
+            if (!before.has(`review-${app.id}`)) message.info(`New leave request from ${app.faculty?.name || 'a colleague'}`);
+        }
+        for (const app of mine) {
+            if (before.get(`mine-${app.id}`) === 'pending' && app.status !== 'pending') {
+                message.info(`Your ${app.leave_type} leave was ${app.status}`);
+            }
+        }
+    };
+
+    const fetchData = async () => {
+        try {
+            let toReview: LeaveApplication[] = [];
 
             // 1. My Leaves
-            const { data: apps } = await supabase
+            const { data: apps, error: appsError } = await supabase
                 .from('leave_applications')
                 .select('*')
-                .eq('faculty_id', authUser.id)
+                .eq('faculty_id', user.uid)
                 .order('created_at', { ascending: false });
-            setMyApps(apps || []);
+            if (appsError) throw appsError;
+            setMyApps(apps);
 
-            // 2. Review Pending (if Level 2 or 3)
-            if (profile && (profile.title === 'HOD' || profile.title === 'Principal')) {
-                const level = profile.title === 'HOD' ? 2 : 3;
+            if (reviewLevel) {
+                // 2. Review Pending. !inner matters: without it the department filter only
+                // blanks out the applicant and other departments' requests still come through.
                 let query = supabase
                     .from('leave_applications')
-                    .select('*, faculty:users!faculty_id(*)')
-                    .eq('current_level', level)
-                    .eq('status', 'pending');
-                
-                if (level === 2) {
-                    query = query.eq('faculty.dept', profile.dept);
+                    .select('*, faculty:users!faculty_id!inner(*)')
+                    .eq('current_level', reviewLevel)
+                    .eq('status', 'pending')
+                    .order('created_at', { ascending: true });
+
+                if (user.title === 'HOD') {
+                    query = query.eq('faculty.dept', user.dept);
                 }
 
-                const { data: pending } = await query;
-                setPendingReviews(pending || []);
+                const { data: pending, error: pendingError } = await query;
+                if (pendingError) throw pendingError;
+                setPendingReviews(pending);
+                toReview = pending;
 
                 // 3. Decision History
-                const { data: history } = await supabase
+                const { data: history, error: historyError } = await supabase
                     .from('leave_approvals')
-                    .select('*, leave_applications(*, faculty:users!faculty_id(*))')
-                    .eq('decision_by', authUser.id)
+                    .select('*, leave_applications!application_id(*, faculty:users!faculty_id(*))')
+                    .eq('decision_by', user.uid)
                     .order('decision_at', { ascending: false });
-                setDecisionHistory(history || []);
+                if (historyError) throw historyError;
+                setDecisionHistory(history);
             }
-
-        } catch (error: unknown) {
+            announceChanges(apps, toReview);
+        } catch (error) {
             console.error('Error fetching data:', error);
             message.error('Failed to load dashboard data');
         } finally {
@@ -95,35 +134,18 @@ const AuthorityDashboard: React.FC = () => {
         }
     };
 
-    const handleDecision = async (appId: number, isApproved: boolean) => {
+    const handleDecision = async (app: LeaveApplication, approve: boolean) => {
+        setDecidingId(app.id);
         try {
-            const status = isApproved ? 'approved' : 'rejected';
-            const decision = isApproved ? 'granted' : 'rejected';
-
-            const { error: appError } = await supabase
-                .from('leave_applications')
-                .update({ status: status })
-                .eq('id', appId);
-            
-            if (appError) throw appError;
-
-            const { error: logError } = await supabase
-                .from('leave_approvals')
-                .insert({
-                    id: appId,
-                    decision_by: user?.uid,
-                    decision: decision,
-                    leave_type: 'Casual',
-                    role: user?.title === 'HOD' ? 2 : 3
-                });
-            
-            if (logError) throw logError;
-
-            message.success(`Application ${status} successfully`);
-            fetchData();
+            await api(`/user/leaves/${app.id}/decision`, 'POST', { approve, reason });
+            message.success(`Application ${approve ? 'approved' : 'rejected'} successfully`);
+            setRejecting(null);
         } catch (error) {
             console.error('Error processing decision:', error);
-            message.error('Action failed');
+            message.error(errorText(error, 'Action failed'));
+        } finally {
+            await fetchData();
+            setDecidingId(null);
         }
     };
 
@@ -133,87 +155,90 @@ const AuthorityDashboard: React.FC = () => {
     };
     
     const handleToggleRecording = async () => {
-        if (!isRecording) {
-            try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                const recorder = new MediaRecorder(stream);
-                const chunks: Blob[] = [];
-
-                recorder.ondataavailable = (e) => chunks.push(e.data);
-                recorder.onstop = async () => {
-                    const audioBlob = new Blob(chunks, { type: 'audio/webm' });
-                    setRecordedBlob(audioBlob);
-                    stream.getTracks().forEach(track => track.stop());
-                };
-
-                recorder.start();
-                setMediaRecorder(recorder);
-                setIsRecording(true);
-                setRecordedBlob(null);
-                message.loading({ content: 'Listening...', key: 'recording', duration: 0 });
-            } catch (err) {
-                console.error('Microphone error:', err);
-                message.error('Could not access microphone');
-            }
-        } else {
-            mediaRecorder?.stop();
+        if (isRecording) {
+            recorderRef.current?.stop();
             setIsRecording(false);
             message.destroy('recording');
+            return;
         }
+
+        try {
+            stopAudio();
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const recorder = new MediaRecorder(stream);
+            const chunks: Blob[] = [];
+            const startedAt = Date.now();
+
+            recorder.ondataavailable = (e) => chunks.push(e.data);
+            recorder.onstop = () => {
+                // Safari records mp4, everyone else webm
+                setRecordedBlob(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
+                setRecordedSeconds((Date.now() - startedAt) / 1000);
+                stream.getTracks().forEach(track => track.stop());
+            };
+
+            recorder.start();
+            recorderRef.current = recorder;
+            setIsRecording(true);
+            setRecordedBlob(null);
+            message.loading({ content: 'Listening...', key: 'recording', duration: 0 });
+        } catch (err) {
+            console.error('Microphone error:', err);
+            message.error('Could not access the microphone. Allow it in your browser settings and try again.');
+        }
+    };
+
+    const handleDiscard = () => {
+        stopAudio();
+        setRecordedBlob(null);
     };
 
     const handleConfirmSubmit = async () => {
         if (!recordedBlob) return;
-        await handleUploadAudio(recordedBlob);
-        setRecordedBlob(null);
-    };
-
-    const handleUploadAudio = async (blob: Blob) => {
-        const hide = message.loading('Processing leave request...', 0);
+        stopAudio();
+        setSubmitting(true);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session) throw new Error('No active session');
-
             const formData = new FormData();
-            formData.append('audio', blob, 'recording.webm');
-
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-            const response = await fetch(`${apiUrl}/user/apply-leave`, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${session.access_token}`
-                },
-                body: formData
-            });
-
-            if (!response.ok) throw new Error('Upload failed. Is the server running?');
-            const result = await response.json();
-
-            const title = user?.title?.toLowerCase().trim() || 'faculty';
-            let startingLevel = 2; 
-            if (title === 'hod') startingLevel = 3; 
-            else if (title === 'principal') startingLevel = 4; 
-            else if (title === 'registrar') startingLevel = 100; 
-
-            const { error: insertError } = await supabase
-                .from('leave_applications')
-                .insert({
-                    faculty_id: user?.uid,
-                    leave_type: leaveType,
-                    status: 'pending',
-                    current_level: startingLevel,
-                    voice_blob_name: result.fileName
-                });
-
-            if (insertError) throw insertError;
+            formData.append('audio', recordedBlob, 'recording');
+            formData.append('leave_type', leaveType);
+            formData.append('from_date', fromDate);
+            formData.append('to_date', toDate);
+            await api('/user/leaves', 'POST', formData);
 
             message.success(`${leaveType} Leave application submitted!`);
+            setRecordedBlob(null); // only once it is safely sent
+            setFromDate('');
+            setToDate('');
             fetchData();
-        } catch (err: any) {
+        } catch (err) {
             console.error('Upload error details:', err);
-            message.error(err.message || 'Failed to submit leave request.');
+            message.error(errorText(err, 'Failed to submit leave request.'));
         } finally {
-            hide();
+            setSubmitting(false);
+        }
+    };
+
+    const stopAudio = () => {
+        const audio = audioRef.current;
+        audioRef.current = null;
+        audio?.pause();
+        if (audio?.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+        setCurrentlyPlaying(null);
+    };
+
+    // One player for everything, so two recordings can never talk over each other
+    const startAudio = async (key: string, url: string) => {
+        stopAudio();
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => audioRef.current === audio && stopAudio();
+        setCurrentlyPlaying(key);
+        try {
+            await audio.play();
+        } catch (err) {
+            if (audioRef.current !== audio) return; // stopped by the user while loading
+            stopAudio();
+            throw err;
         }
     };
 
@@ -222,58 +247,29 @@ const AuthorityDashboard: React.FC = () => {
             message.warning('No audio file found for this request');
             return;
         }
+        if (currentlyPlaying === blobName) return stopAudio();
 
         const hide = message.loading('Fetching audio...', 0);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-            
-            const response = await fetch(`${apiUrl}/user/get-sas-url`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session?.access_token}`
-                },
-                body: JSON.stringify({ blobName })
-            });
-
-            if (!response.ok) throw new Error('Failed to get audio URL');
-            const { sasUrl } = await response.json();
-
-            setCurrentlyPlaying(blobName);
-            const audio = new Audio(sasUrl);
-            audio.play();
-            audio.onended = () => setCurrentlyPlaying(null);
-            audio.onerror = () => {
-                setCurrentlyPlaying(null);
-                message.error('Error playing audio');
-            };
+            const { sasUrl } = await api<{ sasUrl: string }>('/user/get-sas-url', 'POST', { blobName });
+            await startAudio(blobName, sasUrl);
         } catch (err) {
             console.error('Playback error:', err);
-            message.error('Could not play audio. Is the server running?');
+            message.error(errorText(err, 'Could not play audio.'));
         } finally {
             hide();
         }
     };
 
-    const handlePlayPreview = () => {
+    const handlePlayPreview = async () => {
         if (!recordedBlob) return;
-        
-        if (isPlayingPreview && previewAudio) {
-            previewAudio.pause();
-            setIsPlayingPreview(false);
-            return;
+        if (isPlayingPreview) return stopAudio();
+        try {
+            await startAudio(PREVIEW, URL.createObjectURL(recordedBlob));
+        } catch (err) {
+            console.error('Preview error:', err);
+            message.error('Could not play the recording.');
         }
-
-        const url = URL.createObjectURL(recordedBlob);
-        const audio = new Audio(url);
-        setPreviewAudio(audio);
-        setIsPlayingPreview(true);
-        audio.play();
-        audio.onended = () => {
-            setIsPlayingPreview(false);
-            setPreviewAudio(null);
-        };
     };
 
     const getStatusTag = (status: string) => {
@@ -310,7 +306,7 @@ const AuthorityDashboard: React.FC = () => {
                 </span>
             ),
             children: (
-                <div className="grid gap-4 pt-2">
+                <div className="grid grid-cols-1 gap-4 pt-2">
                     <AnimatePresence mode="popLayout">
                         {myApps.length === 0 ? (
                             <div className="py-20 text-center flex flex-col items-center">
@@ -331,8 +327,8 @@ const AuthorityDashboard: React.FC = () => {
                                     className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between hover:shadow-md hover:border-brand/20 transition-all cursor-pointer group"
                                 >
                                     <div className="flex items-center space-x-4">
-                                        <div className={`h-12 w-12 rounded-xl flex items-center justify-center transition-all duration-300 ${currentlyPlaying === app.voice_blob_name ? 'bg-brand scale-110 shadow-lg shadow-brand/20' : 'bg-slate-50 group-hover:bg-brand-light'}`}>
-                                            <AudioOutlined className={`text-xl transition-colors duration-300 ${currentlyPlaying === app.voice_blob_name ? 'text-white' : 'text-brand group-hover:text-brand'}`} />
+                                        <div className={`h-12 w-12 shrink-0 rounded-xl flex items-center justify-center transition-all duration-300 ${currentlyPlaying && currentlyPlaying === app.voice_blob_name ? 'bg-brand scale-110 shadow-lg shadow-brand/20' : 'bg-slate-50 group-hover:bg-brand-light'}`}>
+                                            <AudioOutlined className={`text-xl transition-colors duration-300 ${currentlyPlaying && currentlyPlaying === app.voice_blob_name ? 'text-white' : 'text-brand group-hover:text-brand'}`} />
                                         </div>
                                         <div>
                                             <Text className="block font-bold text-slate-800 text-base tracking-tight capitalize">{app.leave_type} Leave</Text>
@@ -342,10 +338,12 @@ const AuthorityDashboard: React.FC = () => {
                                                 </Text>
                                                 {getStatusTag(app.status)}
                                             </div>
+                                            {leaveDates(app) && <Text className="block mt-1 text-sm text-slate-600">{leaveDates(app)}</Text>}
+                                            {app.rejection_reason && <Text className="block mt-1 text-sm !text-rose-700">Reason: {app.rejection_reason}</Text>}
                                         </div>
                                     </div>
                                     <div className="flex items-center">
-                                        {currentlyPlaying === app.voice_blob_name ? (
+                                        {currentlyPlaying && currentlyPlaying === app.voice_blob_name ? (
                                             <div className="flex gap-1 items-center px-4">
                                                 <div className="w-1 h-4 bg-brand rounded-full animate-[bounce_1s_infinite_0ms]" />
                                                 <div className="w-1 h-6 bg-brand rounded-full animate-[bounce_1s_infinite_200ms]" />
@@ -362,7 +360,7 @@ const AuthorityDashboard: React.FC = () => {
                 </div>
             )
         },
-        ...(user?.title === 'HOD' || user?.title === 'Principal' ? [
+        ...(reviewLevel ? [
             {
                 key: '2',
                 label: (
@@ -386,14 +384,14 @@ const AuthorityDashboard: React.FC = () => {
                     </span>
                 ),
                 children: (
-                <div className="grid gap-6 pt-2">
+                <div className="grid grid-cols-1 gap-6 pt-2">
                    <AnimatePresence mode="popLayout">
                     {pendingReviews.length === 0 ? (
                         <div className="py-20 text-center flex flex-col items-center">
                             <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center mb-4">
                                 <CheckCircleFilled className="text-2xl text-emerald-300" />
                             </div>
-                            <Text className="text-slate-400 font-medium tracking-tight">Clear history. All requests have been reviewed.</Text>
+                            <Text className="text-slate-400 font-medium tracking-tight">All caught up. No requests are waiting for you.</Text>
                         </div>
                     ) : (
                         pendingReviews.map((app, index) => (
@@ -403,7 +401,7 @@ const AuthorityDashboard: React.FC = () => {
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ delay: index * 0.1 }}
                             >
-                                <div className="bg-white rounded-[2rem] p-6 shadow-sm border border-slate-100 hover:shadow-xl transition-all duration-500 overflow-hidden group">
+                                <div className="bg-white rounded-[2rem] p-4 sm:p-6 shadow-sm border border-slate-100 hover:shadow-xl transition-all duration-500 overflow-hidden group">
                                     <div className="flex flex-col space-y-6">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center space-x-4">
@@ -414,7 +412,7 @@ const AuthorityDashboard: React.FC = () => {
                                                 </div>
                                                 <div>
                                                     <Text className="block font-bold text-slate-800 text-lg leading-none">{app.faculty?.name || 'Unknown'}</Text>
-                                                    <div className="flex items-center mt-1.5 space-x-2">
+                                                    <div className="flex flex-wrap items-center mt-1.5 gap-x-2 gap-y-1">
                                                         <span className="text-[10px] text-brand font-bold uppercase tracking-wider bg-brand-light px-2 py-0.5 rounded-md">{app.faculty?.title}</span>
                                                         <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{app.faculty?.dept}</span>
                                                     </div>
@@ -422,16 +420,21 @@ const AuthorityDashboard: React.FC = () => {
                                             </div>
                                             <Button 
                                                 shape="circle"
+                                                aria-label={`Play request from ${app.faculty?.name}`}
                                                 onClick={() => handlePlayAudio(app.voice_blob_name)}
-                                                icon={<PlayCircleFilled className="text-2xl" />}
+                                                icon={currentlyPlaying && currentlyPlaying === app.voice_blob_name ? <PauseCircleFilled className="text-2xl" /> : <PlayCircleFilled className="text-2xl" />}
                                                 className="h-12 w-12 bg-brand-light text-brand border-none hover:scale-105 transition-all flex items-center justify-center p-0"
                                             />
                                         </div>
                                         
-                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex items-center justify-between">
+                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
                                             <div>
                                                 <Text className="block font-bold text-slate-400 uppercase text-[9px] tracking-widest mb-0.5">Leave Type</Text>
                                                 <Text className="text-slate-800 font-bold text-sm">{app.leave_type || 'Casual'} Leave</Text>
+                                            </div>
+                                            <div>
+                                                <Text className="block font-bold text-slate-400 uppercase text-[9px] tracking-widest mb-0.5">Dates</Text>
+                                                <Text className="text-slate-800 font-bold text-sm">{leaveDates(app) || 'Not given'}</Text>
                                             </div>
                                             <div className="text-right">
                                                 <Text className="block font-bold text-slate-400 uppercase text-[9px] tracking-widest mb-0.5">Submitted</Text>
@@ -445,7 +448,8 @@ const AuthorityDashboard: React.FC = () => {
                                             <Button 
                                                 danger 
                                                 icon={<CloseCircleFilled />} 
-                                                onClick={() => handleDecision(app.id, false)}
+                                                disabled={decidingId !== null}
+                                                onClick={() => { setReason(''); setRejecting(app); }}
                                                 className="h-12 flex-1 rounded-xl font-bold text-xs uppercase tracking-wider border-none bg-rose-50 text-rose-500 hover:bg-rose-100"
                                             >
                                                 Reject
@@ -453,7 +457,9 @@ const AuthorityDashboard: React.FC = () => {
                                             <Button 
                                                 type="primary" 
                                                 icon={<CheckCircleFilled />} 
-                                                onClick={() => handleDecision(app.id, true)}
+                                                loading={decidingId === app.id}
+                                                disabled={decidingId !== null}
+                                                onClick={() => handleDecision(app, true)}
                                                 className="h-12 flex-2 rounded-xl bg-brand border-none font-bold text-xs uppercase tracking-wider shadow-lg shadow-brand/20"
                                             >
                                                 Approve Request
@@ -477,7 +483,7 @@ const AuthorityDashboard: React.FC = () => {
                     </span>
                 ),
                 children: (
-                <div className="grid gap-4 pt-2">
+                <div className="grid grid-cols-1 gap-4 pt-2">
                     <AnimatePresence mode="popLayout">
                         {decisionHistory.length === 0 ? (
                             <div className="py-20 text-center flex flex-col items-center">
@@ -496,7 +502,7 @@ const AuthorityDashboard: React.FC = () => {
                                     className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 flex items-center justify-between group"
                                 >
                                     <div className="flex items-center space-x-4">
-                                        <div className={`h-12 w-12 rounded-xl flex items-center justify-center ${item.decision === 'Approved' || item.decision === 'granted' ? 'bg-emerald-50' : 'bg-rose-50'}`}>
+                                        <div className={`h-12 w-12 shrink-0 rounded-xl flex items-center justify-center ${item.decision === 'Approved' || item.decision === 'granted' ? 'bg-emerald-50' : 'bg-rose-50'}`}>
                                             {item.decision === 'Approved' || item.decision === 'granted' ? 
                                                 <CheckCircleFilled className="text-emerald-500 text-xl" /> : 
                                                 <CloseCircleFilled className="text-rose-500 text-xl" />
@@ -514,11 +520,14 @@ const AuthorityDashboard: React.FC = () => {
                                             <Text className="text-[11px] text-slate-400 font-medium mt-1 block">
                                                 {item.leave_applications?.leave_type || 'Casual'} Leave • {new Date(item.decision_at).toLocaleDateString()}
                                             </Text>
+                                            {item.leave_applications && leaveDates(item.leave_applications) && <Text className="block text-sm text-slate-600">{leaveDates(item.leave_applications)}</Text>}
+                                            {item.leave_applications?.rejection_reason && <Text className="block text-sm !text-rose-700">Reason: {item.leave_applications.rejection_reason}</Text>}
                                         </div>
                                     </div>
                                     <div className="flex items-center space-x-2">
                                         <Button 
                                             type="text"
+                                            aria-label="Play recording"
                                             onClick={() => handlePlayAudio(item.leave_applications?.voice_blob_name)}
                                             icon={<PlayCircleFilled className="text-3xl text-brand/30 group-hover:text-brand transition-colors" />}
                                             className="flex items-center justify-center hover:bg-transparent"
@@ -537,28 +546,28 @@ const AuthorityDashboard: React.FC = () => {
     return (
         <div className="min-h-screen bg-transparent pb-20 animate-in fade-in duration-1000">
             {/* 🔵 HEADER (Apple Style) */}
-            <header className="sticky top-0 z-50 bg-white/30 backdrop-blur-[40px] border-b border-white/40 px-8 py-5 flex items-center justify-between shadow-[0_4px_30px_rgba(0,0,0,0.02)]">
+            {!embedded && <header className="sticky top-0 z-50 bg-white/30 backdrop-blur-[40px] border-b border-white/40 px-8 py-5 flex items-center justify-between shadow-[0_4px_30px_rgba(0,0,0,0.02)]">
                 <div className="flex items-center space-x-6">
                     <div className="relative group cursor-pointer">
                         <Avatar 
                             size={52} 
                             className="bg-gradient-to-br from-blue-50 to-blue-100 text-blue-600 font-bold text-xl border-2 border-white shadow-md transition-transform duration-500 group-hover:scale-110"
-                            src={user?.avatar_url}
+                            src={user.avatar_url}
                         >
-                            {(user?.name || '?')[0]}
+                            {(user.name || '?')[0]}
                         </Avatar>
                         <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-emerald-500 rounded-full border-2 border-white shadow-sm"></div>
                     </div>
                     <div>
                         <Title level={4} className="!m-0 !text-slate-900 !font-extrabold !leading-tight !tracking-tight">
-                            {user?.name || 'Faculty Member'}
+                            {user.name || 'Faculty Member'}
                         </Title>
                         <div className="flex items-center gap-2 mt-0.5">
                             <span className="text-[10px] bg-blue-500 text-white font-black uppercase tracking-[0.15em] px-2 py-0.5 rounded-md leading-none">
-                                {user?.title || 'FACULTY'}
+                                {user.title || 'FACULTY'}
                             </span>
                             <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest border-l border-slate-200 pl-2">
-                                {user?.dept || 'DEPARTMENT'}
+                                {user.dept || 'DEPARTMENT'}
                             </span>
                         </div>
                     </div>
@@ -567,21 +576,22 @@ const AuthorityDashboard: React.FC = () => {
                 <div className="flex items-center gap-4">
                     <Button 
                         type="text" 
+                        aria-label="Sign out"
                         icon={<LogoutOutlined className="text-xl" />} 
                         onClick={handleLogout}
                         className="!w-12 !h-12 flex items-center justify-center !text-slate-400 hover:!bg-rose-50 hover:!text-rose-500 hover:!border-rose-100 border border-transparent rounded-2xl transition-all duration-300 group"
                     />
                 </div>
-            </header>
+            </header>}
 
-            <div className="max-w-3xl mx-auto px-6 mt-12 pb-10">
+            <div className={`max-w-3xl mx-auto pb-10 ${embedded ? 'sm:px-6 sm:mt-12' : 'px-4 sm:px-6 mt-12'}`}>
                 {/* 🎤 REQUEST LEAVE CARD */}
                 <motion.div
                     initial={{ opacity: 0, y: 30 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.8, ease: "easeOut" }}
                 >
-                    <div className="bg-white/60 backdrop-blur-2xl rounded-[3rem] shadow-2xl shadow-blue-900/5 border border-white p-1 relative overflow-hidden group/card">
+                    <div className="bg-white/60 backdrop-blur-2xl rounded-[3rem] shadow-2xl shadow-blue-900/5 border border-white p-1 relative overflow-clip group/card">
                         <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-400/5 rounded-full blur-3xl group-hover/card:bg-blue-400/10 transition-colors duration-1000"></div>
                         <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-emerald-400/5 rounded-full blur-3xl group-hover/card:bg-emerald-400/10 transition-colors duration-1000"></div>
                         
@@ -594,7 +604,7 @@ const AuthorityDashboard: React.FC = () => {
                                     {isRecording 
                                         ? 'Capturing your voice message' 
                                         : recordedBlob 
-                                            ? 'Select leave type and confirm' 
+                                            ? 'Choose the type and dates, then confirm' 
                                             : 'Speak naturally to apply for leave instantly'}
                                 </Text>
                             </div>
@@ -625,6 +635,7 @@ const AuthorityDashboard: React.FC = () => {
                                                 type="primary" 
                                                 shape="circle" 
                                                 icon={isRecording ? <div className="w-6 h-6 bg-white rounded-md animate-pulse" /> : <AudioOutlined className="text-5xl" />}
+                                                aria-label={isRecording ? 'Stop recording' : 'Start recording'}
                                                 onClick={handleToggleRecording}
                                                 className={`h-40 w-40 border-4 border-white shadow-2xl flex items-center justify-center transition-all duration-700 ${
                                                     isRecording 
@@ -656,11 +667,37 @@ const AuthorityDashboard: React.FC = () => {
                                             ))}
                                         </div>
 
+                                        <div className="flex flex-wrap justify-center gap-4">
+                                            <label className="text-sm font-semibold text-slate-600">
+                                                From
+                                                <Input
+                                                    type="date"
+                                                    value={fromDate}
+                                                    onChange={(e) => {
+                                                        setFromDate(e.target.value);
+                                                        if (!toDate || toDate < e.target.value) setToDate(e.target.value);
+                                                    }}
+                                                    className="!mt-1 !h-12 !rounded-2xl"
+                                                />
+                                            </label>
+                                            <label className="text-sm font-semibold text-slate-600">
+                                                To
+                                                <Input
+                                                    type="date"
+                                                    value={toDate}
+                                                    min={fromDate}
+                                                    onChange={(e) => setToDate(e.target.value)}
+                                                    className="!mt-1 !h-12 !rounded-2xl"
+                                                />
+                                            </label>
+                                        </div>
+
                                         {/* Audio Preview Controls */}
                                         <div className="w-full max-w-sm bg-slate-50/80 rounded-3xl p-4 flex items-center gap-4 border border-white">
                                             <Button
                                                 shape="circle"
                                                 icon={isPlayingPreview ? <div className="flex gap-1 items-center justify-center"><div className="w-1.5 h-4 bg-blue-600 rounded-full animate-pulse" /><div className="w-1.5 h-6 bg-blue-600 rounded-full animate-pulse" /><div className="w-1.5 h-4 bg-blue-600 rounded-full animate-pulse" /></div> : <PlayCircleFilled className="text-2xl" />}
+                                                aria-label={isPlayingPreview ? 'Stop preview' : 'Play preview'}
                                                 onClick={handlePlayPreview}
                                                 className="!h-14 !w-14 !bg-white !border-none shadow-sm text-blue-600 flex items-center justify-center"
                                             />
@@ -673,7 +710,7 @@ const AuthorityDashboard: React.FC = () => {
                                                     <motion.div 
                                                         initial={{ width: 0 }}
                                                         animate={{ width: isPlayingPreview ? '100%' : '0%' }}
-                                                        transition={{ duration: 5, ease: "linear" }} // Approximation, would be better with real progress
+                                                        transition={{ duration: isPlayingPreview ? recordedSeconds : 0, ease: "linear" }}
                                                         className="h-full bg-blue-500"
                                                     />
                                                 </div>
@@ -683,13 +720,16 @@ const AuthorityDashboard: React.FC = () => {
                                         <div className="flex gap-4 w-full max-w-xs">
                                             <Button 
                                                 className="h-14 flex-1 !rounded-2xl !font-bold !text-slate-400 !border-slate-100 hover:!bg-slate-50"
-                                                onClick={() => setRecordedBlob(null)}
+                                                disabled={submitting}
+                                                onClick={handleDiscard}
                                             >
                                                 Discard
                                             </Button>
                                             <Button 
                                                 type="primary"
                                                 className="h-14 flex-[2] !rounded-2xl !font-black !bg-blue-600 !border-none shadow-xl shadow-blue-500/20 active:scale-95 transition-all"
+                                                loading={submitting}
+                                                disabled={!fromDate || toDate < fromDate}
                                                 onClick={handleConfirmSubmit}
                                             >
                                                 Confirm Submit
@@ -702,7 +742,7 @@ const AuthorityDashboard: React.FC = () => {
                             {!recordedBlob && (
                                 <div className="flex flex-col items-center gap-2">
                                     <span className={`font-black text-xs uppercase tracking-[0.25em] transition-all duration-500 ${isRecording ? 'text-rose-500 scale-110' : 'text-slate-300'}`}>
-                                        {isRecording ? 'TAP TO SUBMIT' : 'TAP TO RECORD'}
+                                        {isRecording ? 'TAP TO STOP' : 'TAP TO RECORD'}
                                     </span>
                                 </div>
                             )}
@@ -720,6 +760,28 @@ const AuthorityDashboard: React.FC = () => {
                     />
                 </div>
             </div>
+
+            <Modal
+                title={`Reject the request from ${rejecting?.faculty?.name || 'this person'}?`}
+                open={rejecting !== null}
+                onCancel={() => setRejecting(null)}
+                onOk={() => rejecting && handleDecision(rejecting, false)}
+                okText="Reject request"
+                okButtonProps={{ danger: true, disabled: !reason.trim(), loading: decidingId !== null }}
+                centered
+            >
+                <label>
+                    Reason ({rejecting?.faculty?.name || 'the applicant'} will see this)
+                    <Input.TextArea
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        maxLength={500}
+                        rows={3}
+                        autoFocus
+                        className="!mt-2"
+                    />
+                </label>
+            </Modal>
 
             <style>{`
                 .apple-tabs .ant-tabs-nav {
