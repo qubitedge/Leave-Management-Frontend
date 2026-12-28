@@ -24,7 +24,7 @@ const PREVIEW = 'preview';
 
 /** `embedded` hides the page header when the admin layout already provides one. */
 const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const user = useOutletContext<Profile>();
     const reviewLevel = reviewLevelOf(user);
 
@@ -137,7 +137,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
     const handleDecision = async (app: LeaveApplication, approve: boolean) => {
         setDecidingId(app.id);
         try {
-            await api(`/user/leaves/${app.id}/decision`, 'POST', { approve, reason });
+            await api(`/user/leaves/${app.id}/decision`, 'POST', { approve, reason: approve ? undefined : reason });
             message.success(`Application ${approve ? 'approved' : 'rejected'} successfully`);
             setRejecting(null);
         } catch (error) {
@@ -148,6 +148,14 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
             setDecidingId(null);
         }
     };
+
+    const confirmApprove = (app: LeaveApplication) => modal.confirm({
+        title: `Approve ${app.faculty?.name || 'this person'}'s leave?`,
+        content: `${app.leave_type || 'Casual'} leave, ${leaveDates(app) || 'dates not given'}. You cannot undo this.`,
+        okText: 'Approve',
+        centered: true,
+        onOk: () => handleDecision(app, true),
+    });
 
     const handleLogout = async () => {
         await supabase.auth.signOut();
@@ -277,43 +285,325 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
         if (s === 'approved' || s === 'granted') return (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-100/50">
                 <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
-                <span className="text-emerald-700 font-bold text-[10px] uppercase tracking-wider">Approved</span>
+                <span className="text-emerald-700 font-bold text-xs">Approved</span>
             </div>
         );
         if (s === 'rejected') return (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-100/50">
                 <div className="w-1.5 h-1.5 rounded-full bg-rose-500"></div>
-                <span className="text-rose-700 font-bold text-[10px] uppercase tracking-wider">Rejected</span>
+                <span className="text-rose-700 font-bold text-xs">Rejected</span>
             </div>
         );
         return (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-100/50">
                 <div className="w-1.5 h-1.5 rounded-full bg-amber-500"></div>
-                <span className="text-amber-700 font-bold text-[10px] uppercase tracking-wider">Pending</span>
+                <span className="text-amber-700 font-bold text-xs">Pending</span>
             </div>
         );
     };
 
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#F8F9FE]"><Spin size="large" /></div>;
 
+    const recorder = (
+        <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, ease: "easeOut" }}
+        >
+            <div className="bg-white/60 backdrop-blur-2xl rounded-[3rem] shadow-2xl shadow-blue-900/5 border border-white p-1 relative overflow-clip group/card">
+                <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-400/5 rounded-full blur-3xl group-hover/card:bg-blue-400/10 transition-colors duration-1000"></div>
+                <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-emerald-400/5 rounded-full blur-3xl group-hover/card:bg-emerald-400/10 transition-colors duration-1000"></div>
+                
+                <div className="flex flex-col items-center py-16 space-y-10 relative z-10">
+                    <div className="text-center space-y-2 px-8">
+                        <Title level={2} className="!m-0 !text-slate-900 !font-black !tracking-tighter">
+                            {isRecording ? 'Listening...' : recordedBlob ? 'Final Step' : 'Request Leave'}
+                        </Title>
+                        <Text className="text-slate-500 font-semibold text-base block tracking-tight">
+                            {isRecording 
+                                ? 'Capturing your voice message' 
+                                : recordedBlob 
+                                    ? 'Choose the type and dates, then send' 
+                                    : 'Speak naturally to apply for leave instantly'}
+                        </Text>
+                    </div>
+                    
+                    <div className="relative">
+                        {!recordedBlob ? (
+                            <>
+                                <AnimatePresence>
+                                    {isRecording && (
+                                        <>
+                                            <motion.div 
+                                                initial={{ scale: 0.8, opacity: 0 }}
+                                                animate={{ scale: 1.5, opacity: 0.15 }}
+                                                exit={{ scale: 0.8, opacity: 0 }}
+                                                transition={{ repeat: Infinity, duration: 1.5 }}
+                                                className="absolute inset-0 bg-rose-500 rounded-full blur-2xl"
+                                            />
+                                        </>
+                                    )}
+                                </AnimatePresence>
+                                
+                                <motion.div
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95 }}
+                                    className="relative z-20"
+                                >
+                                    <Button 
+                                        type="primary" 
+                                        shape="circle" 
+                                        icon={isRecording ? <div className="w-6 h-6 bg-white rounded-md animate-pulse" /> : <AudioOutlined className="text-5xl" />}
+                                        aria-label={isRecording ? 'Stop recording' : 'Start recording'}
+                                        onClick={handleToggleRecording}
+                                        className={`h-40 w-40 border-4 border-white shadow-2xl flex items-center justify-center transition-all duration-700 ${
+                                            isRecording 
+                                            ? 'bg-gradient-to-br from-rose-500 to-rose-600 shadow-rose-500/40' 
+                                            : 'bg-gradient-to-br from-blue-500 to-blue-600 shadow-blue-500/40'
+                                        }`}
+                                    />
+                                </motion.div>
+                            </>
+                        ) : (
+                            <motion.div 
+                                initial={{ opacity: 0, scale: 0.9 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                className="flex flex-col items-center gap-8 w-full px-5 sm:px-12"
+                            >
+                                <div className="flex flex-wrap justify-center gap-3">
+                                    {['Casual', 'Medical', 'Vacation'].map((type) => (
+                                        <button
+                                            key={type}
+                                            onClick={() => setLeaveType(type)}
+                                            className={`px-6 py-3 rounded-2xl font-bold text-sm transition-all duration-500 border-2 ${
+                                                leaveType === type 
+                                                ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-200' 
+                                                : 'bg-white/80 border-slate-100 text-slate-500 hover:border-blue-200 hover:text-blue-500'
+                                            }`}
+                                        >
+                                            {type}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="flex flex-wrap justify-center gap-4">
+                                    <label className="text-sm font-semibold text-slate-600">
+                                        From
+                                        <Input
+                                            type="date"
+                                            value={fromDate}
+                                            onChange={(e) => {
+                                                setFromDate(e.target.value);
+                                                if (!toDate || toDate < e.target.value) setToDate(e.target.value);
+                                            }}
+                                            className="!mt-1 !h-12 !rounded-2xl"
+                                        />
+                                    </label>
+                                    <label className="text-sm font-semibold text-slate-600">
+                                        To
+                                        <Input
+                                            type="date"
+                                            value={toDate}
+                                            min={fromDate}
+                                            onChange={(e) => setToDate(e.target.value)}
+                                            className="!mt-1 !h-12 !rounded-2xl"
+                                        />
+                                    </label>
+                                </div>
+
+                                {/* Audio Preview Controls */}
+                                <div className="w-full max-w-sm bg-slate-50/80 rounded-3xl p-4 flex items-center gap-4 border border-white">
+                                    <Button
+                                        shape="circle"
+                                        icon={isPlayingPreview ? <div className="flex gap-1 items-center justify-center"><div className="w-1.5 h-4 bg-blue-600 rounded-full animate-pulse" /><div className="w-1.5 h-6 bg-blue-600 rounded-full animate-pulse" /><div className="w-1.5 h-4 bg-blue-600 rounded-full animate-pulse" /></div> : <PlayCircleFilled className="text-2xl" />}
+                                        aria-label={isPlayingPreview ? 'Stop preview' : 'Play preview'}
+                                        onClick={handlePlayPreview}
+                                        className="!h-14 !w-14 !bg-white !border-none shadow-sm text-blue-600 flex items-center justify-center"
+                                    />
+                                    <div className="flex-grow">
+                                        <div className="flex items-center justify-between mb-1 whitespace-nowrap">
+                                            <Text className="text-xs font-bold text-slate-500">Recorded Audio</Text>
+                                            <Text className="text-xs font-bold text-blue-600">{isPlayingPreview ? 'Playing...' : 'Ready'}</Text>
+                                        </div>
+                                        <div className="h-1.5 bg-white rounded-full overflow-hidden">
+                                            <motion.div 
+                                                initial={{ width: 0 }}
+                                                animate={{ width: isPlayingPreview ? '100%' : '0%' }}
+                                                transition={{ duration: isPlayingPreview ? recordedSeconds : 0, ease: "linear" }}
+                                                className="h-full bg-blue-500"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex gap-4 w-full max-w-xs">
+                                    <Button 
+                                        className="h-14 flex-1 !rounded-2xl !font-bold !text-slate-500 !border-slate-100 hover:!bg-slate-50"
+                                        disabled={submitting}
+                                        onClick={handleDiscard}
+                                    >
+                                        Discard
+                                    </Button>
+                                    <Button 
+                                        type="primary"
+                                        className="h-14 flex-[2] !rounded-2xl !font-bold enabled:!bg-blue-600 !border-none enabled:shadow-xl shadow-blue-500/20 active:scale-95 transition-all"
+                                        loading={submitting}
+                                        disabled={!fromDate || toDate < fromDate}
+                                        onClick={handleConfirmSubmit}
+                                    >
+                                        Send request
+                                    </Button>
+                                </div>
+                            </motion.div>
+                        )}
+                    </div>
+
+                    {!recordedBlob && (
+                        <div className="flex flex-col items-center gap-2">
+                            <span className={`font-black text-xs transition-all duration-500 ${isRecording ? 'text-rose-500 scale-110' : 'text-slate-500'}`}>
+                                {isRecording ? 'Tap to stop' : 'Tap to record'}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </motion.div>
+    );
+
     const items = [
+        ...(reviewLevel ? [
+            {
+                key: '2',
+                label: (
+                    <span className="flex items-center space-x-2 px-1 sm:px-2">
+                        <ClockCircleOutlined />
+                        <span className="font-bold">To review</span>
+                        {pendingReviews.length > 0 && (
+                            <Badge 
+                                count={pendingReviews.length} 
+                                className="ml-1" 
+                                styles={{
+                                    indicator: {
+                                        backgroundColor: '#3b82f6',
+                                        boxShadow: '0 0 0 2px #fff',
+                                        fontSize: '10px',
+                                        fontWeight: '800'
+                                    }
+                                }}
+                            />
+                        )}
+                    </span>
+                ),
+                children: (
+                <div className="grid grid-cols-1 gap-6 pt-2">
+                   <AnimatePresence mode="popLayout">
+                    {pendingReviews.length === 0 ? (
+                        <div className="py-20 text-center flex flex-col items-center">
+                            <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center mb-4">
+                                <CheckCircleFilled className="text-2xl text-emerald-300" />
+                            </div>
+                            <Text className="text-slate-500 font-medium tracking-tight">All caught up. No requests are waiting for you.</Text>
+                        </div>
+                    ) : (
+                        pendingReviews.map((app, index) => (
+                            <motion.div
+                                key={app.id}
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ delay: index * 0.1 }}
+                            >
+                                <div className="bg-white rounded-[2rem] p-4 sm:p-6 shadow-sm border border-slate-100 hover:shadow-xl transition-all duration-500 overflow-hidden group">
+                                    <div className="flex flex-col space-y-6">
+                                        <div className="flex items-center justify-between">
+                                            <div className="flex items-center space-x-4">
+                                                <div className="relative">
+                                                    <Avatar size={56} className="bg-brand text-white font-bold text-lg border-2 border-white shadow-sm">
+                                                        {(app.faculty?.name || 'U')[0]}
+                                                    </Avatar>
+                                                </div>
+                                                <div>
+                                                    <Text className="block font-bold text-slate-800 text-lg leading-none">{app.faculty?.name || 'Unknown'}</Text>
+                                                    <div className="flex flex-wrap items-center mt-1.5 gap-x-2 gap-y-1">
+                                                        <span className="text-xs text-brand font-bold bg-brand-light px-2 py-0.5 rounded-md">{app.faculty?.title}</span>
+                                                        <span className="text-xs text-slate-500 font-bold">{app.faculty?.dept}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <Button 
+                                                shape="circle"
+                                                aria-label={`Play request from ${app.faculty?.name}`}
+                                                onClick={() => handlePlayAudio(app.voice_blob_name)}
+                                                icon={currentlyPlaying && currentlyPlaying === app.voice_blob_name ? <PauseCircleFilled className="text-2xl" /> : <PlayCircleFilled className="text-2xl" />}
+                                                className="h-12 w-12 bg-brand-light text-brand border-none hover:scale-105 transition-all flex items-center justify-center p-0"
+                                            />
+                                        </div>
+                                        
+                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                                            <div>
+                                                <Text className="block font-bold text-slate-500 text-xs mb-0.5">Leave Type</Text>
+                                                <Text className="text-slate-800 font-bold text-sm">{app.leave_type || 'Casual'} Leave</Text>
+                                            </div>
+                                            <div>
+                                                <Text className="block font-bold text-slate-500 text-xs mb-0.5">Dates</Text>
+                                                <Text className="text-slate-800 font-bold text-sm">{leaveDates(app) || 'Not given'}</Text>
+                                            </div>
+                                            <div className="sm:text-right">
+                                                <Text className="block font-bold text-slate-500 text-xs mb-0.5">Submitted</Text>
+                                                <Text className="text-slate-500 text-xs font-medium">
+                                                    {new Date(app.created_at).toLocaleDateString()}
+                                                </Text>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex gap-3">
+                                            <Button 
+                                                danger 
+                                                icon={<CloseCircleFilled />} 
+                                                disabled={decidingId !== null}
+                                                onClick={() => { setReason(''); setRejecting(app); }}
+                                                className="h-12 flex-1 rounded-xl font-bold !text-sm border-none bg-rose-50 text-rose-500 hover:bg-rose-100"
+                                            >
+                                                Reject
+                                            </Button>
+                                            <Button 
+                                                type="primary" 
+                                                icon={<CheckCircleFilled />} 
+                                                loading={decidingId === app.id}
+                                                disabled={decidingId !== null}
+                                                onClick={() => confirmApprove(app)}
+                                                className="h-12 flex-2 rounded-xl bg-brand border-none font-bold !text-sm shadow-lg shadow-brand/20"
+                                            >
+                                                Approve
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </motion.div>
+                        ))
+                    )}
+                   </AnimatePresence>
+                </div>
+            )
+            }
+        ] : []),
         {
             key: '1',
             label: (
-                <span className="flex items-center space-x-2 px-2">
+                <span className="flex items-center space-x-2 px-1 sm:px-2">
                     <UserOutlined />
-                    <span className="font-bold">My Leaves</span>
+                    <span className="font-bold">My leave</span>
                 </span>
             ),
             children: (
                 <div className="grid grid-cols-1 gap-4 pt-2">
+                    {!!reviewLevel && <div className="mb-8">{recorder}</div>}
                     <AnimatePresence mode="popLayout">
                         {myApps.length === 0 ? (
                             <div className="py-20 text-center flex flex-col items-center">
                                 <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center mb-4">
                                     <HistoryOutlined className="text-2xl text-slate-300" />
                                 </div>
-                                <Text className="text-slate-400 font-medium tracking-tight">No leave requests found yet.</Text>
+                                <Text className="text-slate-500 font-medium tracking-tight">No leave requests found yet.</Text>
                             </div>
                         ) : (
                             myApps.map((app, index) => (
@@ -333,7 +623,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                         <div>
                                             <Text className="block font-bold text-slate-800 text-base tracking-tight capitalize">{app.leave_type} Leave</Text>
                                             <div className="flex items-center mt-1 space-x-3">
-                                                <Text className="text-[11px] text-slate-400 font-medium">
+                                                <Text className="text-xs text-slate-500 font-medium">
                                                     {new Date(app.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                                                 </Text>
                                                 {getStatusTag(app.status)}
@@ -362,124 +652,11 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
         },
         ...(reviewLevel ? [
             {
-                key: '2',
-                label: (
-                    <span className="flex items-center space-x-2 px-2">
-                        <ClockCircleOutlined />
-                        <span className="font-bold">Review Pending</span>
-                        {pendingReviews.length > 0 && (
-                            <Badge 
-                                count={pendingReviews.length} 
-                                className="ml-1" 
-                                styles={{
-                                    indicator: {
-                                        backgroundColor: '#3b82f6',
-                                        boxShadow: '0 0 0 2px #fff',
-                                        fontSize: '10px',
-                                        fontWeight: '800'
-                                    }
-                                }}
-                            />
-                        )}
-                    </span>
-                ),
-                children: (
-                <div className="grid grid-cols-1 gap-6 pt-2">
-                   <AnimatePresence mode="popLayout">
-                    {pendingReviews.length === 0 ? (
-                        <div className="py-20 text-center flex flex-col items-center">
-                            <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center mb-4">
-                                <CheckCircleFilled className="text-2xl text-emerald-300" />
-                            </div>
-                            <Text className="text-slate-400 font-medium tracking-tight">All caught up. No requests are waiting for you.</Text>
-                        </div>
-                    ) : (
-                        pendingReviews.map((app, index) => (
-                            <motion.div
-                                key={app.id}
-                                initial={{ opacity: 0, y: 20 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{ delay: index * 0.1 }}
-                            >
-                                <div className="bg-white rounded-[2rem] p-4 sm:p-6 shadow-sm border border-slate-100 hover:shadow-xl transition-all duration-500 overflow-hidden group">
-                                    <div className="flex flex-col space-y-6">
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex items-center space-x-4">
-                                                <div className="relative">
-                                                    <Avatar size={56} className="bg-brand text-white font-bold text-lg border-2 border-white shadow-sm">
-                                                        {(app.faculty?.name || 'U')[0]}
-                                                    </Avatar>
-                                                </div>
-                                                <div>
-                                                    <Text className="block font-bold text-slate-800 text-lg leading-none">{app.faculty?.name || 'Unknown'}</Text>
-                                                    <div className="flex flex-wrap items-center mt-1.5 gap-x-2 gap-y-1">
-                                                        <span className="text-[10px] text-brand font-bold uppercase tracking-wider bg-brand-light px-2 py-0.5 rounded-md">{app.faculty?.title}</span>
-                                                        <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">{app.faculty?.dept}</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <Button 
-                                                shape="circle"
-                                                aria-label={`Play request from ${app.faculty?.name}`}
-                                                onClick={() => handlePlayAudio(app.voice_blob_name)}
-                                                icon={currentlyPlaying && currentlyPlaying === app.voice_blob_name ? <PauseCircleFilled className="text-2xl" /> : <PlayCircleFilled className="text-2xl" />}
-                                                className="h-12 w-12 bg-brand-light text-brand border-none hover:scale-105 transition-all flex items-center justify-center p-0"
-                                            />
-                                        </div>
-                                        
-                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                                            <div>
-                                                <Text className="block font-bold text-slate-400 uppercase text-[9px] tracking-widest mb-0.5">Leave Type</Text>
-                                                <Text className="text-slate-800 font-bold text-sm">{app.leave_type || 'Casual'} Leave</Text>
-                                            </div>
-                                            <div>
-                                                <Text className="block font-bold text-slate-400 uppercase text-[9px] tracking-widest mb-0.5">Dates</Text>
-                                                <Text className="text-slate-800 font-bold text-sm">{leaveDates(app) || 'Not given'}</Text>
-                                            </div>
-                                            <div className="text-right">
-                                                <Text className="block font-bold text-slate-400 uppercase text-[9px] tracking-widest mb-0.5">Submitted</Text>
-                                                <Text className="text-slate-500 text-[11px] font-medium">
-                                                    {new Date(app.created_at).toLocaleDateString()}
-                                                </Text>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex gap-3">
-                                            <Button 
-                                                danger 
-                                                icon={<CloseCircleFilled />} 
-                                                disabled={decidingId !== null}
-                                                onClick={() => { setReason(''); setRejecting(app); }}
-                                                className="h-12 flex-1 rounded-xl font-bold text-xs uppercase tracking-wider border-none bg-rose-50 text-rose-500 hover:bg-rose-100"
-                                            >
-                                                Reject
-                                            </Button>
-                                            <Button 
-                                                type="primary" 
-                                                icon={<CheckCircleFilled />} 
-                                                loading={decidingId === app.id}
-                                                disabled={decidingId !== null}
-                                                onClick={() => handleDecision(app, true)}
-                                                className="h-12 flex-2 rounded-xl bg-brand border-none font-bold text-xs uppercase tracking-wider shadow-lg shadow-brand/20"
-                                            >
-                                                Approve Request
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </motion.div>
-                        ))
-                    )}
-                   </AnimatePresence>
-                </div>
-            )
-            },
-            {
                 key: '3',
                 label: (
-                    <span className="flex items-center space-x-2 px-2">
+                    <span className="flex items-center space-x-2 px-1 sm:px-2">
                         <HistoryOutlined />
-                        <span className="font-bold">Decision History</span>
+                        <span className="font-bold">Decided</span>
                     </span>
                 ),
                 children: (
@@ -490,7 +667,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                 <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center mb-4">
                                     <HistoryOutlined className="text-2xl text-slate-300" />
                                 </div>
-                                <Text className="text-slate-400 font-medium tracking-tight">No decision history available.</Text>
+                                <Text className="text-slate-500 font-medium tracking-tight">No decision history available.</Text>
                             </div>
                         ) : (
                             decisionHistory.map((item, index) => (
@@ -513,11 +690,11 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                                 <Text className="block font-bold text-slate-800 text-base tracking-tight leading-none">
                                                     {item.leave_applications?.faculty?.name || 'Faculty Request'}
                                                 </Text>
-                                                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${item.decision === 'Approved' || item.decision === 'granted' ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
-                                                    {item.decision}
+                                                <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${item.decision === 'Approved' || item.decision === 'granted' ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
+                                                    {item.decision === 'Approved' || item.decision === 'granted' ? 'Approved' : 'Rejected'}
                                                 </span>
                                             </div>
-                                            <Text className="text-[11px] text-slate-400 font-medium mt-1 block">
+                                            <Text className="text-xs text-slate-500 font-medium mt-1 block">
                                                 {item.leave_applications?.leave_type || 'Casual'} Leave • {new Date(item.decision_at).toLocaleDateString()}
                                             </Text>
                                             {item.leave_applications && leaveDates(item.leave_applications) && <Text className="block text-sm text-slate-600">{leaveDates(item.leave_applications)}</Text>}
@@ -546,7 +723,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
     return (
         <div className="min-h-screen bg-transparent pb-20 animate-in fade-in duration-1000">
             {/* 🔵 HEADER (Apple Style) */}
-            {!embedded && <header className="sticky top-0 z-50 bg-white/30 backdrop-blur-[40px] border-b border-white/40 px-8 py-5 flex items-center justify-between shadow-[0_4px_30px_rgba(0,0,0,0.02)]">
+            {!embedded && <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-[40px] border-b border-white/40 px-4 sm:px-8 py-4 flex items-center justify-between shadow-[0_4px_30px_rgba(0,0,0,0.02)]">
                 <div className="flex items-center space-x-6">
                     <div className="relative group cursor-pointer">
                         <Avatar 
@@ -563,11 +740,11 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                             {user.name || 'Faculty Member'}
                         </Title>
                         <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-[10px] bg-blue-500 text-white font-black uppercase tracking-[0.15em] px-2 py-0.5 rounded-md leading-none">
-                                {user.title || 'FACULTY'}
+                            <span className="text-xs bg-blue-500 text-white font-black px-2 py-0.5 rounded-md leading-none">
+                                {user.title || 'Faculty'}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest border-l border-slate-200 pl-2">
-                                {user.dept || 'DEPARTMENT'}
+                            <span className="text-xs text-slate-500 font-bold border-l border-slate-200 pl-2">
+                                {user.dept}
                             </span>
                         </div>
                     </div>
@@ -579,181 +756,19 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                         aria-label="Sign out"
                         icon={<LogoutOutlined className="text-xl" />} 
                         onClick={handleLogout}
-                        className="!w-12 !h-12 flex items-center justify-center !text-slate-400 hover:!bg-rose-50 hover:!text-rose-500 hover:!border-rose-100 border border-transparent rounded-2xl transition-all duration-300 group"
+                        className="!w-12 !h-12 flex items-center justify-center !text-slate-500 hover:!bg-rose-50 hover:!text-rose-500 hover:!border-rose-100 border border-transparent rounded-2xl transition-all duration-300 group"
                     />
                 </div>
             </header>}
 
-            <div className={`max-w-3xl mx-auto pb-10 ${embedded ? 'sm:px-6 sm:mt-12' : 'px-4 sm:px-6 mt-12'}`}>
-                {/* 🎤 REQUEST LEAVE CARD */}
-                <motion.div
-                    initial={{ opacity: 0, y: 30 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.8, ease: "easeOut" }}
-                >
-                    <div className="bg-white/60 backdrop-blur-2xl rounded-[3rem] shadow-2xl shadow-blue-900/5 border border-white p-1 relative overflow-clip group/card">
-                        <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-400/5 rounded-full blur-3xl group-hover/card:bg-blue-400/10 transition-colors duration-1000"></div>
-                        <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-emerald-400/5 rounded-full blur-3xl group-hover/card:bg-emerald-400/10 transition-colors duration-1000"></div>
-                        
-                        <div className="flex flex-col items-center py-16 space-y-10 relative z-10">
-                            <div className="text-center space-y-2 px-8">
-                                <Title level={2} className="!m-0 !text-slate-900 !font-black !tracking-tighter">
-                                    {isRecording ? 'Listening...' : recordedBlob ? 'Final Step' : 'Request Leave'}
-                                </Title>
-                                <Text className="text-slate-400 font-semibold text-base block tracking-tight">
-                                    {isRecording 
-                                        ? 'Capturing your voice message' 
-                                        : recordedBlob 
-                                            ? 'Choose the type and dates, then confirm' 
-                                            : 'Speak naturally to apply for leave instantly'}
-                                </Text>
-                            </div>
-                            
-                            <div className="relative">
-                                {!recordedBlob ? (
-                                    <>
-                                        <AnimatePresence>
-                                            {isRecording && (
-                                                <>
-                                                    <motion.div 
-                                                        initial={{ scale: 0.8, opacity: 0 }}
-                                                        animate={{ scale: 1.5, opacity: 0.15 }}
-                                                        exit={{ scale: 0.8, opacity: 0 }}
-                                                        transition={{ repeat: Infinity, duration: 1.5 }}
-                                                        className="absolute inset-0 bg-rose-500 rounded-full blur-2xl"
-                                                    />
-                                                </>
-                                            )}
-                                        </AnimatePresence>
-                                        
-                                        <motion.div
-                                            whileHover={{ scale: 1.05 }}
-                                            whileTap={{ scale: 0.95 }}
-                                            className="relative z-20"
-                                        >
-                                            <Button 
-                                                type="primary" 
-                                                shape="circle" 
-                                                icon={isRecording ? <div className="w-6 h-6 bg-white rounded-md animate-pulse" /> : <AudioOutlined className="text-5xl" />}
-                                                aria-label={isRecording ? 'Stop recording' : 'Start recording'}
-                                                onClick={handleToggleRecording}
-                                                className={`h-40 w-40 border-4 border-white shadow-2xl flex items-center justify-center transition-all duration-700 ${
-                                                    isRecording 
-                                                    ? 'bg-gradient-to-br from-rose-500 to-rose-600 shadow-rose-500/40' 
-                                                    : 'bg-gradient-to-br from-blue-500 to-blue-600 shadow-blue-500/40'
-                                                }`}
-                                            />
-                                        </motion.div>
-                                    </>
-                                ) : (
-                                    <motion.div 
-                                        initial={{ opacity: 0, scale: 0.9 }}
-                                        animate={{ opacity: 1, scale: 1 }}
-                                        className="flex flex-col items-center gap-8 w-full px-12"
-                                    >
-                                        <div className="flex flex-wrap justify-center gap-3">
-                                            {['Casual', 'Medical', 'Vacation'].map((type) => (
-                                                <button
-                                                    key={type}
-                                                    onClick={() => setLeaveType(type)}
-                                                    className={`px-6 py-3 rounded-2xl font-bold text-sm transition-all duration-500 border-2 ${
-                                                        leaveType === type 
-                                                        ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-200' 
-                                                        : 'bg-white/80 border-slate-100 text-slate-500 hover:border-blue-200 hover:text-blue-500'
-                                                    }`}
-                                                >
-                                                    {type}
-                                                </button>
-                                            ))}
-                                        </div>
-
-                                        <div className="flex flex-wrap justify-center gap-4">
-                                            <label className="text-sm font-semibold text-slate-600">
-                                                From
-                                                <Input
-                                                    type="date"
-                                                    value={fromDate}
-                                                    onChange={(e) => {
-                                                        setFromDate(e.target.value);
-                                                        if (!toDate || toDate < e.target.value) setToDate(e.target.value);
-                                                    }}
-                                                    className="!mt-1 !h-12 !rounded-2xl"
-                                                />
-                                            </label>
-                                            <label className="text-sm font-semibold text-slate-600">
-                                                To
-                                                <Input
-                                                    type="date"
-                                                    value={toDate}
-                                                    min={fromDate}
-                                                    onChange={(e) => setToDate(e.target.value)}
-                                                    className="!mt-1 !h-12 !rounded-2xl"
-                                                />
-                                            </label>
-                                        </div>
-
-                                        {/* Audio Preview Controls */}
-                                        <div className="w-full max-w-sm bg-slate-50/80 rounded-3xl p-4 flex items-center gap-4 border border-white">
-                                            <Button
-                                                shape="circle"
-                                                icon={isPlayingPreview ? <div className="flex gap-1 items-center justify-center"><div className="w-1.5 h-4 bg-blue-600 rounded-full animate-pulse" /><div className="w-1.5 h-6 bg-blue-600 rounded-full animate-pulse" /><div className="w-1.5 h-4 bg-blue-600 rounded-full animate-pulse" /></div> : <PlayCircleFilled className="text-2xl" />}
-                                                aria-label={isPlayingPreview ? 'Stop preview' : 'Play preview'}
-                                                onClick={handlePlayPreview}
-                                                className="!h-14 !w-14 !bg-white !border-none shadow-sm text-blue-600 flex items-center justify-center"
-                                            />
-                                            <div className="flex-grow">
-                                                <div className="flex items-center justify-between mb-1">
-                                                    <Text className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Recorded Audio</Text>
-                                                    <Text className="text-[10px] font-bold text-blue-600 uppercase tracking-widest">{isPlayingPreview ? 'Playing...' : 'Ready'}</Text>
-                                                </div>
-                                                <div className="h-1.5 bg-white rounded-full overflow-hidden">
-                                                    <motion.div 
-                                                        initial={{ width: 0 }}
-                                                        animate={{ width: isPlayingPreview ? '100%' : '0%' }}
-                                                        transition={{ duration: isPlayingPreview ? recordedSeconds : 0, ease: "linear" }}
-                                                        className="h-full bg-blue-500"
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex gap-4 w-full max-w-xs">
-                                            <Button 
-                                                className="h-14 flex-1 !rounded-2xl !font-bold !text-slate-400 !border-slate-100 hover:!bg-slate-50"
-                                                disabled={submitting}
-                                                onClick={handleDiscard}
-                                            >
-                                                Discard
-                                            </Button>
-                                            <Button 
-                                                type="primary"
-                                                className="h-14 flex-[2] !rounded-2xl !font-black !bg-blue-600 !border-none shadow-xl shadow-blue-500/20 active:scale-95 transition-all"
-                                                loading={submitting}
-                                                disabled={!fromDate || toDate < fromDate}
-                                                onClick={handleConfirmSubmit}
-                                            >
-                                                Confirm Submit
-                                            </Button>
-                                        </div>
-                                    </motion.div>
-                                )}
-                            </div>
-
-                            {!recordedBlob && (
-                                <div className="flex flex-col items-center gap-2">
-                                    <span className={`font-black text-xs uppercase tracking-[0.25em] transition-all duration-500 ${isRecording ? 'text-rose-500 scale-110' : 'text-slate-300'}`}>
-                                        {isRecording ? 'TAP TO STOP' : 'TAP TO RECORD'}
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </motion.div>
+            <div className={`max-w-3xl mx-auto pb-10 ${embedded ? 'sm:px-6 sm:mt-12' : 'px-4 sm:px-6 mt-6 sm:mt-12'}`}>
+                {/* Reviewers find it under "My leave": they come here to review first */}
+                {!reviewLevel && recorder}
 
                 {/* 📋 LIST SECTION */}
-                <div className="mt-16">
+                <div className={reviewLevel ? '' : 'mt-16'}>
                     <Tabs 
-                        defaultActiveKey="1" 
+                        defaultActiveKey={reviewLevel ? '2' : '1'} 
                         items={items} 
                         className="apple-tabs"
                         centered
@@ -797,6 +812,13 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                     border: 1px border-white/40 !important;
                     transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1) !important;
                     backdrop-filter: blur(10px);
+                }
+
+                /* All three tabs have to fit a phone, or one hides behind "..." */
+                @media (max-width: 640px) {
+                    .apple-tabs .ant-tabs-nav { margin-bottom: 16px !important; }
+                    .apple-tabs .ant-tabs-tab { padding: 10px 6px !important; margin: 0 2px !important; }
+                    .apple-tabs .ant-tabs-tab .anticon { display: none; }
                 }
 
                 .apple-tabs .ant-tabs-tab:hover {

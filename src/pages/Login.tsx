@@ -44,7 +44,7 @@ const Login: React.FC = () => {
                     <img src={logo} alt="JNTU Logo" className="w-full h-full object-contain filter grayscale-[0.2]" />
                 </div>
                 <Title level={1} className="!m-0 !text-slate-900 !font-bold !text-4xl !tracking-tighter">VoiceLeave</Title>
-                <Text className="text-slate-400 font-medium text-base mt-2 block tracking-tight">University Leave Management Portal</Text>
+                <Text className="text-slate-500 font-medium text-base mt-2 block tracking-tight">University Leave Management Portal</Text>
             </div>
 
             <div className="w-full max-w-[440px] bg-white rounded-[2.5rem] soft-shadow border border-slate-100 p-8 sm:p-10">
@@ -57,7 +57,7 @@ const Login: React.FC = () => {
                 >
                     <Form.Item
                         name="phone"
-                        label={<span className="text-slate-500 font-bold uppercase text-[10px] tracking-widest ml-1">Phone Number</span>}
+                        label={<span className="text-slate-500 font-bold text-xs ml-1">Phone Number</span>}
                         rules={[{ required: true, message: 'Enter your registered phone number' }]}
                     >
                         <Input 
@@ -69,7 +69,7 @@ const Login: React.FC = () => {
 
                     <Form.Item
                         name="password"
-                        label={<span className="text-slate-500 font-bold uppercase text-[10px] tracking-widest ml-1">Password</span>}
+                        label={<span className="text-slate-500 font-bold text-xs ml-1">Password</span>}
                         rules={[{ required: true, message: 'Enter your password' }]}
                     >
                         <Input.Password 
@@ -85,7 +85,7 @@ const Login: React.FC = () => {
                             htmlType="submit" 
                             loading={loading} 
                             block
-                            className="!h-14 bg-brand hover:bg-brand/90 !rounded-2xl !text-sm !font-bold !uppercase !tracking-[0.2em] shadow-xl shadow-brand/20 transition-all border-none"
+                            className="!h-14 bg-brand hover:bg-brand/90 !rounded-2xl !text-sm !font-bold shadow-xl shadow-brand/20 transition-all border-none"
                         >
                             Sign In
                         </Button>
@@ -93,7 +93,7 @@ const Login: React.FC = () => {
                 </Form>
             </div>
             
-            <div className="mt-12 text-slate-300 font-bold uppercase text-[10px] tracking-widest">
+            <div className="mt-12 text-slate-500 font-bold text-xs">
                 © 2026 JNTUGV IT Cell
             </div>
         </div>

@@ -89,13 +89,13 @@ const Users: React.FC = () => {
 
     const columns = [
         {
-            title: 'STAFF MEMBER',
+            title: 'Staff member',
             key: 'user',
             render: (user: Profile) => (
                 <div className="flex items-center space-x-4 py-1">
                     <Avatar 
                         size={44} 
-                        className="bg-slate-50 !text-slate-400 font-bold border border-slate-100 shadow-sm transition-transform duration-300 group-hover:scale-110"
+                        className="bg-slate-50 !text-slate-500 font-bold border border-slate-100 shadow-sm transition-transform duration-300 group-hover:scale-110"
                     >
                         {(user.name || '?')[0]}
                     </Avatar>
@@ -103,25 +103,25 @@ const Users: React.FC = () => {
                         <Text className="font-bold text-slate-800 text-[14px] tracking-tight leading-tight group-hover:text-brand transition-colors">
                             {user.name}
                         </Text>
-                        <Text className="text-[11px] text-slate-400 font-medium tracking-tight mt-0.5">{user.email}</Text>
+                        <Text className="text-xs text-slate-500 font-medium tracking-tight mt-0.5">{user.email}</Text>
                     </div>
                 </div>
             ),
         },
         {
-            title: 'DESIGNATION',
+            title: 'Designation',
             dataIndex: 'title',
             key: 'title',
             render: (title: string) => (
                 <div className="flex">
                     <div className="px-3 py-1 rounded-full bg-slate-50 border border-slate-100/50">
-                        <span className="text-slate-500 font-bold text-[10px] uppercase tracking-wider">{title}</span>
+                        <span className="text-slate-500 font-bold text-xs">{title}</span>
                     </div>
                 </div>
             ),
         },
         {
-            title: 'DEPARTMENT',
+            title: 'Department',
             dataIndex: 'dept',
             key: 'dept',
             render: (dept: string) => (
@@ -129,28 +129,28 @@ const Users: React.FC = () => {
             ),
         },
         {
-            title: 'PHONE',
+            title: 'Phone',
             dataIndex: 'phone',
             key: 'phone',
             render: (phone: string) => (
-                <Text className="text-slate-400 font-mono text-[11px] tracking-tight">{phone}</Text>
+                <Text className="text-slate-500 font-mono text-xs tracking-tight">{phone}</Text>
             ),
         },
         {
-            title: 'ACTIONS',
+            title: 'Actions',
             key: 'actions',
             render: (user: Profile) => (
                 <div className="flex items-center space-x-2">
                     <Button 
                         type="text" 
-                        icon={<EditOutlined className="text-slate-400" />} 
+                        icon={<EditOutlined className="text-slate-500" />} 
                         aria-label={`Edit ${user.name}`}
                         onClick={() => handleEdit(user)}
                         className="hover:!bg-slate-100 hover:!text-brand !rounded-xl transition-all duration-300 flex items-center justify-center h-9 w-9"
                     />
                     <Button 
                         type="text" 
-                        icon={<DeleteOutlined className="text-slate-400" />} 
+                        icon={<DeleteOutlined className="text-slate-500" />} 
                         aria-label={`Delete ${user.name}`}
                         onClick={() => handleDelete(user)}
                         className="hover:!bg-rose-50 hover:!text-rose-500 !rounded-xl transition-all duration-300 flex items-center justify-center h-9 w-9"
@@ -165,7 +165,7 @@ const Users: React.FC = () => {
             <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
                 <div className="space-y-1">
                     <Title level={2} className="!m-0 !text-slate-900 !font-bold !tracking-tight">Staff Management</Title>
-                    <Text className="text-slate-400 font-medium tracking-tight block">Manage and monitor institutional staff accounts</Text>
+                    <Text className="text-slate-500 font-medium tracking-tight block">Manage and monitor institutional staff accounts</Text>
                 </div>
                 <div className="flex items-center gap-3 w-full sm:w-auto">
                     <div className="relative group w-full sm:w-72">
@@ -212,7 +212,7 @@ const Users: React.FC = () => {
                 title={
                     <div className="flex flex-col space-y-1 py-2">
                         <span className="text-xl font-bold text-slate-900 tracking-tight">Staff Profile</span>
-                        <span className="text-xs text-slate-400 font-medium tracking-tight">Update account information and permissions</span>
+                        <span className="text-xs text-slate-500 font-medium tracking-tight">Update account information and permissions</span>
                     </div>
                 }
                 open={editModalVisible}
@@ -232,14 +232,14 @@ const Users: React.FC = () => {
                 >
                     <Form.Item 
                         name="name" 
-                        label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Full Name</span>} 
+                        label={<span className="text-xs font-bold text-slate-500 ml-1">Full Name</span>} 
                         rules={[{ required: true }]}
                     >
                         <Input className="!rounded-2xl !bg-slate-50/50 !border-slate-100 !h-12 font-medium transition-all focus:!bg-white" />
                     </Form.Item>
                     <Form.Item 
                         name="phone" 
-                        label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Phone Number</span>} 
+                        label={<span className="text-xs font-bold text-slate-500 ml-1">Phone Number</span>} 
                         rules={[{ required: true }]}
                     >
                         <Input className="!rounded-2xl !bg-slate-50/50 !border-slate-100 !h-12 font-medium transition-all focus:!bg-white" />
@@ -247,7 +247,7 @@ const Users: React.FC = () => {
                     <div className="grid grid-cols-2 gap-4">
                         <Form.Item 
                             name="dept" 
-                            label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Department</span>} 
+                            label={<span className="text-xs font-bold text-slate-500 ml-1">Department</span>} 
                             rules={[{ required: true }]}
                         >
                             <Select 
@@ -258,7 +258,7 @@ const Users: React.FC = () => {
                         </Form.Item>
                         <Form.Item 
                             name="title" 
-                            label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Designation</span>} 
+                            label={<span className="text-xs font-bold text-slate-500 ml-1">Designation</span>} 
                             rules={[{ required: true }]}
                         >
                             <Select 
@@ -274,7 +274,7 @@ const Users: React.FC = () => {
                             htmlType="submit" 
                             loading={saving}
                             block 
-                            className="!h-14 !bg-brand hover:!bg-brand/90 !rounded-2xl font-bold text-sm uppercase tracking-widest shadow-xl shadow-brand/20 transition-all active:scale-[0.98] border-none"
+                            className="!h-14 !bg-brand hover:!bg-brand/90 !rounded-2xl font-bold text-sm shadow-xl shadow-brand/20 transition-all active:scale-[0.98] border-none"
                         >
                             Update Profile
                         </Button>
@@ -285,11 +285,9 @@ const Users: React.FC = () => {
             <style>{`
                 .staff-table .ant-table-thead > tr > th {
                     background: #fff;
-                    color: #94a3b8;
-                    font-size: 10px;
-                    font-weight: 700;
-                    letter-spacing: 0.1em;
-                    text-transform: uppercase;
+                    color: #64748b;
+                    font-size: 13px;
+                    font-weight: 600;
                     border-bottom: none !important;
                     padding: 20px 24px;
                 }

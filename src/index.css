@@ -1,6 +1,6 @@
 @layer theme, base, antd, components, utilities;
-@import "tailwindcss";
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
 
 @theme {
     --font-jakarta: "Plus Jakarta Sans", sans-serif;
@@ -10,11 +10,20 @@
     --color-surface: #ffffff;
     --radius-card: 24px;
     --radius-button: 14px;
+    /* Plus Jakarta Sans is already tight: tighter and words run together */
+    --tracking-tight: 0em;
+    --tracking-tighter: -0.01em;
 }
 
 @layer base {
     :root {
         font-family: var(--font-jakarta);
+        /* This font has narrow spaces, hard to see at small sizes */
+        word-spacing: 0.1em;
+    }
+
+    button, input, textarea {
+        word-spacing: inherit;
     }
 
   body {

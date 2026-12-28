@@ -16,7 +16,8 @@ function App() {
     <ConfigProvider
       theme={{
         token: {
-          colorPrimary: '#1677ff',
+          colorPrimary: '#2563eb',
+          fontFamily: 'var(--font-jakarta)',
         },
       }}
     >

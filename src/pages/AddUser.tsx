@@ -40,7 +40,7 @@ const AddUser: React.FC = () => {
         >
             <header className="space-y-1 px-4">
                 <Title level={2} className="!m-0 !text-slate-900 !font-bold !tracking-tight">Register New Staff</Title>
-                <Text className="text-slate-400 font-medium tracking-tight block">Create a secure account for university staff members</Text>
+                <Text className="text-slate-500 font-medium tracking-tight block">Create a secure account for university staff members</Text>
             </header>
 
             <div className="bg-white/60 backdrop-blur-xl rounded-[2.5rem] shadow-[0_10px_40px_rgba(0,0,0,0.05)] border border-white/40 p-8 sm:p-12 transition-all duration-500 relative group/card">
@@ -56,7 +56,7 @@ const AddUser: React.FC = () => {
                         </div>
                         <div>
                             <Text className="block font-bold text-slate-800 text-xl tracking-tight leading-tight">Account Details</Text>
-                            <Text className="text-slate-400 font-medium text-sm tracking-tight">Enter personal and professional credentials</Text>
+                            <Text className="text-slate-500 font-medium text-sm tracking-tight">Enter personal and professional credentials</Text>
                         </div>
                     </div>
 
@@ -70,7 +70,7 @@ const AddUser: React.FC = () => {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-6">
                             <Form.Item
                                 name="name"
-                                label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Full Name</span>}
+                                label={<span className="text-xs font-bold text-slate-500 ml-1">Full Name</span>}
                                 rules={[{ required: true, message: 'Full name is required' }]}
                             >
                                 <Input 
@@ -82,7 +82,7 @@ const AddUser: React.FC = () => {
 
                             <Form.Item
                                 name="email"
-                                label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Email Address</span>}
+                                label={<span className="text-xs font-bold text-slate-500 ml-1">Email Address</span>}
                                 rules={[{ required: true, type: 'email', message: 'Valid email is required' }]}
                             >
                                 <Input 
@@ -94,7 +94,7 @@ const AddUser: React.FC = () => {
 
                             <Form.Item
                                 name="password"
-                                label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Initial Password</span>}
+                                label={<span className="text-xs font-bold text-slate-500 ml-1">Initial Password</span>}
                                 rules={[{ required: true, min: 6, message: 'Minimum 6 characters required' }]}
                             >
                                 <Input.Password 
@@ -106,7 +106,7 @@ const AddUser: React.FC = () => {
 
                             <Form.Item
                                 name="phone"
-                                label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Phone Number</span>}
+                                label={<span className="text-xs font-bold text-slate-500 ml-1">Phone Number</span>}
                                 rules={[{ required: true, message: 'Phone number is required' }]}
                             >
                                 <Input 
@@ -118,7 +118,7 @@ const AddUser: React.FC = () => {
 
                             <Form.Item
                                 name="dept"
-                                label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Department</span>}
+                                label={<span className="text-xs font-bold text-slate-500 ml-1">Department</span>}
                                 rules={[{ required: true, message: 'Please select a department' }]}
                                 className="md:col-span-2"
                             >
@@ -139,7 +139,7 @@ const AddUser: React.FC = () => {
 
                             <Form.Item
                                 name="title"
-                                label={<span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-1">Designation</span>}
+                                label={<span className="text-xs font-bold text-slate-500 ml-1">Designation</span>}
                                 rules={[{ required: true, message: 'Please select a role' }]}
                                 className="md:col-span-2"
                             >
@@ -165,7 +165,7 @@ const AddUser: React.FC = () => {
                                 htmlType="submit" 
                                 loading={loading} 
                                 block
-                                className="!h-16 !bg-blue-600 hover:!bg-blue-700 !rounded-3xl !text-sm !font-bold !uppercase !tracking-widest shadow-xl shadow-blue-500/20 transition-all active:scale-[0.98] border-none"
+                                className="!h-16 !bg-blue-600 hover:!bg-blue-700 !rounded-3xl !text-sm !font-bold shadow-xl shadow-blue-500/20 transition-all active:scale-[0.98] border-none"
                             >
                                 Register Account
                             </Button>

@@ -125,7 +125,7 @@ const MainLayout: React.FC = () => {
                 <Title level={3} className="!m-0 !text-slate-900 !font-extrabold tracking-tighter">
                   VoiceLeave
                 </Title>
-                <Text className="text-[10px] text-blue-500 font-bold uppercase tracking-[0.2em] -mt-1 block">University Admin</Text>
+                <Text className="text-xs text-blue-500 font-bold -mt-1 block">University Admin</Text>
               </div>
             )}
           </div>
@@ -143,7 +143,7 @@ const MainLayout: React.FC = () => {
                 className: `!rounded-2xl mb-3 px-5 !h-14 flex items-center transition-all duration-500 ${
                   location.pathname === item.key
                     ? '!bg-white !text-blue-600 shadow-xl shadow-blue-500/10 scale-[1.02] border border-blue-100/50'
-                    : '!text-slate-400 hover:!bg-white/40 hover:!text-slate-900 hover:scale-[1.01]'
+                    : '!text-slate-500 hover:!bg-white/40 hover:!text-slate-900 hover:scale-[1.01]'
                 }`
               }))}
             />
@@ -166,7 +166,7 @@ const MainLayout: React.FC = () => {
                   <Text className="font-bold text-slate-900 text-sm block tracking-tight leading-none mb-1 truncate">
                     {user.name || 'Admin'}
                   </Text>
-                  <span className="text-[8px] bg-blue-500/10 text-blue-600 font-bold uppercase tracking-[0.1em] px-2 py-0.5 rounded-md leading-none inline-block">
+                  <span className="text-xs bg-blue-500/10 text-blue-600 font-bold px-2 py-0.5 rounded-md leading-none inline-block">
                     {user.title}
                   </span>
                 </div>
@@ -200,14 +200,14 @@ const MainLayout: React.FC = () => {
               aria-label="Open menu"
               icon={<MenuOutlined />}
               onClick={() => setMobileVisible(true)}
-              className="lg:!hidden !w-12 !h-12 bg-white/40 border border-white/60 rounded-2xl shadow-sm text-slate-400"
+              className="lg:!hidden !w-12 !h-12 bg-white/40 border border-white/60 rounded-2xl shadow-sm text-slate-500"
             />
             <Button
               type="text"
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               onClick={() => setCollapsed(!collapsed)}
-              className="!hidden lg:!flex !w-12 !h-12 items-center justify-center bg-white/40 border border-white/60 rounded-2xl shadow-sm hover:scale-110 transition-all text-slate-400"
+              className="!hidden lg:!flex !w-12 !h-12 items-center justify-center bg-white/40 border border-white/60 rounded-2xl shadow-sm hover:scale-110 transition-all text-slate-500"
             />
             <Title level={4} className="!m-0 !text-slate-900 !font-bold !tracking-tight">
               {menuItems.find(item => item.key === location.pathname)?.label || 'Overview'}

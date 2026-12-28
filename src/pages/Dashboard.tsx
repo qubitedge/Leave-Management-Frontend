@@ -53,19 +53,19 @@ const Overview: React.FC = () => {
         if (s === 'approved') return (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-100/50">
                 <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
-                <span className="text-emerald-700 font-bold text-[10px] uppercase tracking-wider">Approved</span>
+                <span className="text-emerald-700 font-bold text-xs">Approved</span>
             </div>
         );
         if (s === 'rejected') return (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-100/50">
                 <div className="w-1.5 h-1.5 rounded-full bg-rose-500"></div>
-                <span className="text-rose-700 font-bold text-[10px] uppercase tracking-wider">Rejected</span>
+                <span className="text-rose-700 font-bold text-xs">Rejected</span>
             </div>
         );
         return (
             <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-100/50">
                 <div className="w-1.5 h-1.5 rounded-full bg-amber-500"></div>
-                <span className="text-amber-700 font-bold text-[10px] uppercase tracking-wider">Pending</span>
+                <span className="text-amber-700 font-bold text-xs">Pending</span>
             </div>
         );
     };
@@ -75,7 +75,7 @@ const Overview: React.FC = () => {
         <div className="max-w-6xl mx-auto px-6 py-10 space-y-10 animate-in slide-up duration-700">
             <header className="flex flex-col space-y-2">
                 <Title level={2} className="!m-0 !text-slate-900 !font-bold !tracking-tight">System Overview</Title>
-                <Text className="text-slate-400 font-medium tracking-tight">Real-time statistics and recent activity logs</Text>
+                <Text className="text-slate-500 font-medium tracking-tight">Real-time statistics and recent activity logs</Text>
             </header>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -88,7 +88,7 @@ const Overview: React.FC = () => {
                             <TeamOutlined className="text-blue-500 text-3xl" />
                         </div>
                         <div>
-                            <Text className="text-slate-400 font-bold uppercase tracking-[0.2em] text-[10px]">Total Staff Members</Text>
+                            <Text className="text-slate-500 font-bold text-xs">Total Staff Members</Text>
                             <Title level={1} className="!m-0 !text-slate-900 !font-bold !tracking-tighter !text-5xl mt-1">{stats.users}</Title>
                         </div>
                     </div>
@@ -103,7 +103,7 @@ const Overview: React.FC = () => {
                             <FileTextOutlined className="text-blue-400 text-3xl" />
                         </div>
                         <div>
-                            <Text className="text-slate-400 font-bold uppercase tracking-[0.2em] text-[10px]">Total Applications</Text>
+                            <Text className="text-slate-500 font-bold text-xs">Total Applications</Text>
                             <Title level={1} className="!m-0 !text-slate-900 !font-bold !tracking-tighter !text-5xl mt-1">{stats.applications}</Title>
                         </div>
                     </div>
@@ -114,7 +114,7 @@ const Overview: React.FC = () => {
                 <div className="px-10 py-8 border-b border-slate-50 flex items-center justify-between">
                     <div>
                         <Title level={4} className="!m-0 !text-slate-900 !font-bold !tracking-tight">Recent Activity</Title>
-                        <Text className="text-slate-400 text-xs font-medium tracking-tight">Latest leave requests from across the university</Text>
+                        <Text className="text-slate-500 text-xs font-medium tracking-tight">Latest leave requests from across the university</Text>
                     </div>
                     {recentApps.length > 5 && (
                         <Button type="text" onClick={() => setShowAll(!showAll)} className="text-blue-600 font-bold flex items-center hover:bg-blue-50 rounded-xl h-12 px-6 transition-all active:scale-[0.98]">
@@ -124,7 +124,7 @@ const Overview: React.FC = () => {
                 </div>
                 <div className="p-6 space-y-4">
                     {recentApps.length === 0 && (
-                        <Text className="block py-10 text-center text-slate-400">No leave requests yet.</Text>
+                        <Text className="block py-10 text-center text-slate-500">No leave requests yet.</Text>
                     )}
                     {recentApps.slice(0, showAll ? undefined : 5).map((app) => (
                         <div 
@@ -145,15 +145,15 @@ const Overview: React.FC = () => {
                                     <div>
                                         <div className="flex items-center space-x-2">
                                             <Text className="text-base font-bold text-slate-800 tracking-tight group-hover:text-blue-600 transition-colors">{app.faculty?.name || 'Unknown'}</Text>
-                                            <span className="text-[9px] text-slate-300 font-bold uppercase tracking-widest bg-slate-50 px-2 py-0.5 rounded">#{app.id}</span>
+                                            <span className="text-xs text-slate-500 font-bold bg-slate-50 px-2 py-0.5 rounded">#{app.id}</span>
                                         </div>
-                                        <Text className="text-slate-400 font-medium text-xs block tracking-tight mt-0.5">
+                                        <Text className="text-slate-500 font-medium text-xs block tracking-tight mt-0.5">
                                             {[`${app.leave_type} Leave`, leaveDates(app)].filter(Boolean).join(' • ')}
                                         </Text>
                                     </div>
                                 </div>
                                 <div className="flex flex-col items-end space-y-3">
-                                    <Text className="text-[10px] text-slate-300 font-bold uppercase tracking-widest">
+                                    <Text className="text-xs text-slate-500 font-bold">
                                         {new Date(app.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                                     </Text>
                                     {getStatusTag(app.status)}
