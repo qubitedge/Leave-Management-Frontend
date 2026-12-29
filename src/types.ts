@@ -15,6 +15,16 @@ export const isAdmin = (user: Profile) => user.role === 'admin';
 export const reviewLevelOf = (user: Profile): number | undefined =>
     isAdmin(user) ? 100 : { HOD: 2, Principal: 3, Registrar: 4 }[user.title];
 
+export interface LeaveLetter {
+    place: string;
+    date: string;
+    to: string[];
+    subject: string;
+    paragraphs: string[];
+    name: string;
+    designation: string;
+}
+
 export interface LeaveApplication {
     id: number;
     created_at: string;
@@ -27,6 +37,8 @@ export interface LeaveApplication {
     current_level: number;
     faculty?: Profile;
     voice_blob_name?: string;
+    /** Missing when only the voice was sent */
+    letter?: LeaveLetter | null;
 }
 export interface LeaveApproval {
     id: number;

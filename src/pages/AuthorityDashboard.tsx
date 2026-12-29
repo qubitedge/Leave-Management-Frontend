@@ -9,18 +9,23 @@ import {
     CloseCircleFilled,
     HistoryOutlined,
     ClockCircleOutlined,
+    EyeOutlined,
     UserOutlined
 } from '@ant-design/icons';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabaseClient';
 import { api, errorText } from '../api';
 import { useNavigate, useOutletContext } from 'react-router-dom';
+import Letter from '../components/Letter';
 import { leaveDates, reviewLevelOf } from '../types';
-import type { Profile, LeaveApplication, LeaveApproval } from '../types';
+import type { Profile, LeaveApplication, LeaveApproval, LeaveLetter } from '../types';
 
 const { Title, Text } = Typography;
 
 const PREVIEW = 'preview';
+
+/** Seconds. The speech service refuses more than 30, so recordings stop just before. */
+const RECORDING_LIMIT = 29;
 
 /** `embedded` hides the page header when the admin layout already provides one. */
 const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
@@ -36,6 +41,13 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
     const [isRecording, setIsRecording] = useState(false);
     const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
     const [recordedSeconds, setRecordedSeconds] = useState(0);
+    const [secondsLeft, setSecondsLeft] = useState(RECORDING_LIMIT);
+    // Belongs to exactly this recording, type and dates. Changing any of them drops it.
+    const [preview, setPreview] = useState<{ speech: string; letter: LeaveLetter } | null>(null);
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewError, setPreviewError] = useState('');
+    const [writing, setWriting] = useState(false);
+    const [reading, setReading] = useState<LeaveLetter | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const [fromDate, setFromDate] = useState('');
     const [toDate, setToDate] = useState('');
@@ -165,8 +177,6 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
     const handleToggleRecording = async () => {
         if (isRecording) {
             recorderRef.current?.stop();
-            setIsRecording(false);
-            message.destroy('recording');
             return;
         }
 
@@ -177,8 +187,17 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
             const chunks: Blob[] = [];
             const startedAt = Date.now();
 
+            const countdown = setInterval(() => {
+                const left = RECORDING_LIMIT - (Date.now() - startedAt) / 1000;
+                setSecondsLeft(Math.max(0, Math.ceil(left)));
+                if (left <= 0 && recorder.state === 'recording') recorder.stop();
+            }, 200);
+
             recorder.ondataavailable = (e) => chunks.push(e.data);
             recorder.onstop = () => {
+                clearInterval(countdown);
+                setIsRecording(false);
+                message.destroy('recording');
                 // Safari records mp4, everyone else webm
                 setRecordedBlob(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
                 setRecordedSeconds((Date.now() - startedAt) / 1000);
@@ -188,7 +207,9 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
             recorder.start();
             recorderRef.current = recorder;
             setIsRecording(true);
+            setSecondsLeft(RECORDING_LIMIT);
             setRecordedBlob(null);
+            dropPreview();
             message.loading({ content: 'Listening...', key: 'recording', duration: 0 });
         } catch (err) {
             console.error('Microphone error:', err);
@@ -196,25 +217,57 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
         }
     };
 
+    const dropPreview = () => {
+        setPreview(null);
+        setPreviewOpen(false);
+        setPreviewError('');
+    };
+
     const handleDiscard = () => {
         stopAudio();
         setRecordedBlob(null);
+        dropPreview();
     };
 
-    const handleConfirmSubmit = async () => {
+    const requestForm = (recording: Blob) => {
+        const formData = new FormData();
+        formData.append('audio', recording, 'recording');
+        formData.append('leave_type', leaveType);
+        formData.append('from_date', fromDate);
+        formData.append('to_date', toDate);
+        return formData;
+    };
+
+    const handlePreviewLetter = async () => {
+        if (!recordedBlob) return;
+        stopAudio();
+        if (preview) return setPreviewOpen(true);
+        setWriting(true);
+        setPreviewError('');
+        try {
+            setPreview(await api('/user/leaves/preview', 'POST', requestForm(recordedBlob)));
+            setPreviewOpen(true);
+        } catch (err) {
+            console.error('Letter error:', err);
+            setPreviewError(errorText(err, 'The letter could not be written right now.'));
+        } finally {
+            setWriting(false);
+        }
+    };
+
+    /** Without `speech` only the voice is sent. */
+    const handleConfirmSubmit = async (speech?: string) => {
         if (!recordedBlob) return;
         stopAudio();
         setSubmitting(true);
         try {
-            const formData = new FormData();
-            formData.append('audio', recordedBlob, 'recording');
-            formData.append('leave_type', leaveType);
-            formData.append('from_date', fromDate);
-            formData.append('to_date', toDate);
+            const formData = requestForm(recordedBlob);
+            if (speech) formData.append('speech', speech);
             await api('/user/leaves', 'POST', formData);
 
             message.success(`${leaveType} Leave application submitted!`);
             setRecordedBlob(null); // only once it is safely sent
+            dropPreview();
             setFromDate('');
             setToDate('');
             fetchData();
@@ -302,6 +355,17 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
         );
     };
 
+    // Read the request instead of listening to it
+    const eyeButton = (letter: LeaveLetter | null | undefined, label: string) => letter && (
+        <Button
+            shape="circle"
+            aria-label={label}
+            onClick={(e) => { e.stopPropagation(); setReading(letter); }}
+            icon={<EyeOutlined className="text-xl" />}
+            className="!h-12 !w-12 !bg-brand-light !text-brand !border-none shrink-0"
+        />
+    );
+
     if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#F8F9FE]"><Spin size="large" /></div>;
 
     const recorder = (
@@ -323,8 +387,8 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                             {isRecording 
                                 ? 'Capturing your voice message' 
                                 : recordedBlob 
-                                    ? 'Choose the type and dates, then send' 
-                                    : 'Speak naturally to apply for leave instantly'}
+                                    ? 'Choose the type and dates, then read your letter' 
+                                    : 'Speak in Telugu or English. It becomes a letter that you read before sending.'}
                         </Text>
                     </div>
                     
@@ -374,7 +438,8 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                     {['Casual', 'Medical', 'Vacation'].map((type) => (
                                         <button
                                             key={type}
-                                            onClick={() => setLeaveType(type)}
+                                            disabled={writing}
+                                            onClick={() => { setLeaveType(type); dropPreview(); }}
                                             className={`px-6 py-3 rounded-2xl font-bold text-sm transition-all duration-500 border-2 ${
                                                 leaveType === type 
                                                 ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-200' 
@@ -392,7 +457,9 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                         <Input
                                             type="date"
                                             value={fromDate}
+                                            disabled={writing}
                                             onChange={(e) => {
+                                                dropPreview();
                                                 setFromDate(e.target.value);
                                                 if (!toDate || toDate < e.target.value) setToDate(e.target.value);
                                             }}
@@ -405,7 +472,8 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                             type="date"
                                             value={toDate}
                                             min={fromDate}
-                                            onChange={(e) => setToDate(e.target.value)}
+                                            disabled={writing}
+                                            onChange={(e) => { setToDate(e.target.value); dropPreview(); }}
                                             className="!mt-1 !h-12 !rounded-2xl"
                                         />
                                     </label>
@@ -439,7 +507,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                 <div className="flex gap-4 w-full max-w-xs">
                                     <Button 
                                         className="h-14 flex-1 !rounded-2xl !font-bold !text-slate-500 !border-slate-100 hover:!bg-slate-50"
-                                        disabled={submitting}
+                                        disabled={submitting || writing}
                                         onClick={handleDiscard}
                                     >
                                         Discard
@@ -447,13 +515,20 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                     <Button 
                                         type="primary"
                                         className="h-14 flex-[2] !rounded-2xl !font-bold enabled:!bg-blue-600 !border-none enabled:shadow-xl shadow-blue-500/20 active:scale-95 transition-all"
-                                        loading={submitting}
-                                        disabled={!fromDate || toDate < fromDate}
-                                        onClick={handleConfirmSubmit}
+                                        loading={writing}
+                                        disabled={!fromDate || toDate < fromDate || submitting}
+                                        onClick={handlePreviewLetter}
                                     >
-                                        Send request
+                                        Preview letter
                                     </Button>
                                 </div>
+
+                                {previewError && (
+                                    <div role="alert" className="w-full max-w-xs text-center space-y-3">
+                                        <Text className="block !text-rose-700">{previewError}</Text>
+                                        <Button loading={submitting} onClick={() => handleConfirmSubmit()}>Send voice only</Button>
+                                    </div>
+                                )}
                             </motion.div>
                         )}
                     </div>
@@ -461,7 +536,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                     {!recordedBlob && (
                         <div className="flex flex-col items-center gap-2">
                             <span className={`font-black text-xs transition-all duration-500 ${isRecording ? 'text-rose-500 scale-110' : 'text-slate-500'}`}>
-                                {isRecording ? 'Tap to stop' : 'Tap to record'}
+                                {isRecording ? `${secondsLeft}s left. Tap to stop` : 'Tap to record'}
                             </span>
                         </div>
                     )}
@@ -529,6 +604,8 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                                     </div>
                                                 </div>
                                             </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                            {eyeButton(app.letter, `Read letter from ${app.faculty?.name}`)}
                                             <Button 
                                                 shape="circle"
                                                 aria-label={`Play request from ${app.faculty?.name}`}
@@ -536,6 +613,7 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                                 icon={currentlyPlaying && currentlyPlaying === app.voice_blob_name ? <PauseCircleFilled className="text-2xl" /> : <PlayCircleFilled className="text-2xl" />}
                                                 className="h-12 w-12 bg-brand-light text-brand border-none hover:scale-105 transition-all flex items-center justify-center p-0"
                                             />
+                                            </div>
                                         </div>
                                         
                                         <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -632,7 +710,8 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                             {app.rejection_reason && <Text className="block mt-1 text-sm !text-rose-700">Reason: {app.rejection_reason}</Text>}
                                         </div>
                                     </div>
-                                    <div className="flex items-center">
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        {eyeButton(app.letter, 'Read letter')}
                                         {currentlyPlaying && currentlyPlaying === app.voice_blob_name ? (
                                             <div className="flex gap-1 items-center px-4">
                                                 <div className="w-1 h-4 bg-brand rounded-full animate-[bounce_1s_infinite_0ms]" />
@@ -701,7 +780,8 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                                             {item.leave_applications?.rejection_reason && <Text className="block text-sm !text-rose-700">Reason: {item.leave_applications.rejection_reason}</Text>}
                                         </div>
                                     </div>
-                                    <div className="flex items-center space-x-2">
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        {eyeButton(item.leave_applications?.letter, 'Read letter')}
                                         <Button 
                                             type="text"
                                             aria-label="Play recording"
@@ -775,6 +855,26 @@ const AuthorityDashboard: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
                     />
                 </div>
             </div>
+
+            <Modal title="Leave letter" open={reading !== null} onCancel={() => setReading(null)} footer={null} centered>
+                {reading && <Letter letter={reading} />}
+            </Modal>
+
+            <Modal
+                title="Your letter"
+                open={previewOpen}
+                onCancel={() => setPreviewOpen(false)}
+                centered
+                footer={
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button danger disabled={submitting} onClick={handleDiscard}>Delete</Button>
+                        <Button disabled={submitting} onClick={() => { setPreviewOpen(false); handleToggleRecording(); }}>Record again</Button>
+                        <Button type="primary" loading={submitting} onClick={() => handleConfirmSubmit(preview?.speech)}>Send letter</Button>
+                    </div>
+                }
+            >
+                {preview && <Letter letter={preview.letter} />}
+            </Modal>
 
             <Modal
                 title={`Reject the request from ${rejecting?.faculty?.name || 'this person'}?`}
